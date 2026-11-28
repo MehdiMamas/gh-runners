@@ -1,5 +1,7 @@
 # gh-runners
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MehdiMamas/gh-runners/badge)](https://scorecard.dev/viewer/?uri=github.com/MehdiMamas/gh-runners)
+
 Self-hosted GitHub Actions runners on your own Mac, Linux and Windows machines, set up in one click.
 
 ![The gh-runners dashboard: repositories, adding a runner, this machine and your other machines](docs/images/demo.gif)
