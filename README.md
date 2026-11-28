@@ -1,5 +1,7 @@
 # gh-runners
 
+[![codecov](https://codecov.io/gh/MehdiMamas/gh-runners/graph/badge.svg)](https://codecov.io/gh/MehdiMamas/gh-runners)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17248/badge)](https://www.bestpractices.dev/projects/17248)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MehdiMamas/gh-runners/badge)](https://scorecard.dev/viewer/?uri=github.com/MehdiMamas/gh-runners)
 
 Self-hosted GitHub Actions runners on your own Mac, Linux and Windows machines, set up in one click.
