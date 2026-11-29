@@ -39,6 +39,7 @@ Rules for the page code:
 
 - Open an issue first for anything bigger than a small fix, so we can agree on the approach.
 - Keep a pull request to one change, with tests where the code can be tested.
+- New functionality must come with automated tests in the test suite.
 - Make sure the four commands above are clean before you push.
 - Say in the description what changed and why, and link the issue (`Closes #123`).
 
