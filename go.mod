@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	github.com/charmbracelet/huh v1.0.0
 	github.com/coder/websocket v1.8.15
-	github.com/mattn/go-isatty v0.0.20
+	github.com/mattn/go-isatty v0.0.24
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
