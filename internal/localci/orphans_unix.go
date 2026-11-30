@@ -4,6 +4,7 @@ package localci
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,24 @@ import (
 	"syscall"
 	"time"
 )
+
+// lsofPath and lsofTimeout are vars so a test can swap them. lsof blocks in the
+// kernel when a network volume stops answering, so every call has a time limit.
+var (
+	lsofPath    = "lsof"
+	lsofTimeout = 5 * time.Second
+)
+
+// runLsof runs lsof with -b (skip calls that can block) and -w (no warnings).
+// On timeout the process is killed and what it printed so far is returned.
+func runLsof(args ...string) []byte {
+	ctx, cancel := context.WithTimeout(context.Background(), lsofTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, lsofPath, append([]string{"-b", "-w"}, args...)...)
+	cmd.WaitDelay = time.Second // do not wait on pipes a stuck child keeps open
+	b, _ := cmd.Output()
+	return b
+}
 
 func selfPID() int { return os.Getpid() }
 
@@ -32,10 +51,7 @@ func listCwds() []procCwd {
 		}
 		return out
 	}
-	b, err := exec.Command("lsof", "-d", "cwd", "-Fpn").Output()
-	if err != nil && len(b) == 0 {
-		return nil
-	}
+	b := runLsof("-d", "cwd", "-Fpn")
 	pid := 0
 	for _, line := range bytes.Split(b, []byte("\n")) {
 		if len(line) < 2 {
@@ -59,7 +75,7 @@ func procCwdOf(pid int) string {
 		c, _ := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd")
 		return c
 	}
-	b, _ := exec.Command("lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+	b := runLsof("-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn")
 	for _, line := range bytes.Split(b, []byte("\n")) {
 		if len(line) > 1 && line[0] == 'n' {
 			return string(line[1:])
