@@ -38,6 +38,7 @@ type fakeGH struct {
 	files    map[string]string // path → content
 	fileGets int
 	puts     int
+	notMod   int // GETs answered 304
 }
 
 func newFakeGH(t *testing.T) *fakeGH {
@@ -76,6 +77,25 @@ func newFakeGH(t *testing.T) *fakeGH {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		path := r.PathValue("path")
+		if r.Method == "GET" {
+			// ETag of what is there (file or listing), like GitHub.
+			var parts []string
+			for p, c := range g.files {
+				if p == path || strings.HasPrefix(p, path+"/") {
+					parts = append(parts, p+sha(c))
+				}
+			}
+			sort.Strings(parts)
+			etag := `"` + sha(strings.Join(parts, "|")) + `"`
+			if len(parts) > 0 {
+				w.Header().Set("ETag", etag)
+				if r.Header.Get("If-None-Match") == etag {
+					g.notMod++
+					w.WriteHeader(304)
+					return
+				}
+			}
+		}
 		switch r.Method {
 		case "GET":
 			if c, ok := g.files[path]; ok {
@@ -143,6 +163,78 @@ func (g *fakeGH) gets() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.fileGets
+}
+
+// An unchanged entry is not written again (every write is a commit); one
+// that changed, or is older than HeartbeatEvery, is.
+func TestDirectoryPublishOnlyOnChange(t *testing.T) {
+	g := newFakeGH(t)
+	addr := "10.0.0.2"
+	d := &Directory{Dir: t.TempDir(), Client: g.client}
+	d.Self = func() Entry {
+		return Entry{Name: "mac", Addrs: []string{addr}, Port: 47322, Fingerprint: strings.Repeat("ab", 32)}
+	}
+	ctx := context.Background()
+	puts := func() int { g.mu.Lock(); defer g.mu.Unlock(); return g.puts }
+	for range 2 {
+		if err := d.Publish(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if puts() != 1 {
+		t.Fatalf("two publishes of the same content made %d PUTs", puts())
+	}
+	addr = "10.0.0.9"
+	if err := d.Publish(ctx); err != nil || puts() != 2 {
+		t.Fatalf("changed entry: %v, %d PUTs", err, puts())
+	}
+	d.mu.Lock()
+	d.pubAt = time.Now().Add(-HeartbeatEvery - time.Minute)
+	d.mu.Unlock()
+	if err := d.Publish(ctx); err != nil || puts() != 3 {
+		t.Fatalf("heartbeat after 24h: %v, %d PUTs", err, puts())
+	}
+}
+
+// A second List of an unchanged directory is answered 304 and fetches no file.
+func TestDirectoryListConditional(t *testing.T) {
+	g := newFakeGH(t)
+	c, _ := g.client() // one client, as the daemon keeps one
+	d := &Directory{Dir: t.TempDir(), Client: func() (*github.Client, error) { return c, nil }}
+	d.Self = func() Entry {
+		return Entry{Name: "mac", Addrs: []string{"10.0.0.2"}, Port: 47322, Fingerprint: strings.Repeat("ab", 32)}
+	}
+	ctx := context.Background()
+	if err := d.Publish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.List(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gets := g.gets()
+	g.mu.Lock()
+	nm := g.notMod
+	g.mu.Unlock()
+	if es, err := d.List(ctx); err != nil || len(es) != 1 {
+		t.Fatalf("List: %v %+v", err, es)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.notMod != nm+1 || g.fileGets != gets {
+		t.Fatalf("second list: %d 304s (want %d), %d file GETs (want %d)", g.notMod, nm+1, g.fileGets, gets)
+	}
+}
+
+// A running machine whose entry was removed puts it back at its next list.
+func TestDirectoryRepublishesWhenRemoved(t *testing.T) {
+	g := newFakeGH(t)
+	a := newPeer(t, g, "alpha")
+	path := "machines/" + a.ID() + ".json"
+	waitFor(t, func() bool { return g.has(path) })
+	g.mu.Lock()
+	delete(g.files, path)
+	g.mu.Unlock()
+	waitFor(t, func() bool { return g.has(path) })
 }
 
 func TestDirectory(t *testing.T) {

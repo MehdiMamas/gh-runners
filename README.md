@@ -214,9 +214,9 @@ update, pause) work on the other PC too.
 - **How they find each other.** Each PC keeps a small file about itself (name,
   OS, version, addresses, port, certificate fingerprint) in a private repo
   `gh-runners-machines` on your account. gh-runners creates it the first time
-  and uses no extra GitHub permissions. Signing out removes this PC's file.
+  and uses no extra GitHub permissions. The file is rewritten only when something in it changes (and once a day as a sign of life), so the repo stays quiet. Signing out removes this PC's file.
   **Remove from my machines** deletes another PC's file (a PC that is still
-  running publishes it again within five minutes).
+  running publishes it again within a minute).
 - **How they talk.** Directly, PC to PC, over mutual TLS on port 47323 (any
   free port if that one is taken; the repo tells the others which), separate
   from the main host's 47322 so a main host can be one of them too. Each side only accepts the

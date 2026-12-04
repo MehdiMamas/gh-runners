@@ -22,8 +22,13 @@ const DirectoryRepo = "gh-runners-machines"
 
 // Default timings of the directory.
 const (
+	// PublishEvery is how often Publish is called; it writes only when the
+	// entry changed or HeartbeatEvery has passed, so most calls cost nothing.
 	PublishEvery = 5 * time.Minute
 	ListEvery    = 60 * time.Second
+	// HeartbeatEvery is the longest an unchanged entry goes unwritten, so
+	// the others (StaleAfter) still see this machine as alive.
+	HeartbeatEvery = 24 * time.Hour
 	// addrCheckEvery is how often the addresses are compared with the
 	// published ones; a change is published at once.
 	addrCheckEvery = 30 * time.Second
@@ -69,6 +74,7 @@ type Directory struct {
 	owner     string // the login, once the repo is known to exist
 	cache     map[string]cachedEntry
 	published Entry // what was last written
+	pubAt     time.Time
 	poke      chan struct{}
 }
 
@@ -157,11 +163,18 @@ func (d *Directory) self() (Entry, error) {
 	return e, nil
 }
 
-// Publish writes this machine's entry.
+// Publish writes this machine's entry, unless it is what was last written
+// less than HeartbeatEvery ago (every write is a commit in the repository).
 func (d *Directory) Publish(ctx context.Context) error {
 	e, err := d.self()
 	if err != nil {
 		return err
+	}
+	d.mu.Lock()
+	fresh := !d.pubAt.IsZero() && d.published.same(e) && time.Since(d.pubAt) < HeartbeatEvery
+	d.mu.Unlock()
+	if fresh {
+		return nil
 	}
 	c, owner, err := d.ready(ctx)
 	if err != nil {
@@ -179,7 +192,7 @@ func (d *Directory) Publish(ctx context.Context) error {
 		return err
 	}
 	d.mu.Lock()
-	d.published = e
+	d.published, d.pubAt = e, time.Now()
 	d.mu.Unlock()
 	return nil
 }
@@ -246,8 +259,8 @@ func (d *Directory) List(ctx context.Context) ([]Entry, error) {
 	return out, nil
 }
 
-// Remove deletes a machine's entry. A machine that is still running
-// publishes itself again within five minutes.
+// Remove deletes a machine's entry. A machine that is still running sees its
+// entry missing at its next list (within a minute) and publishes it again.
 func (d *Directory) Remove(ctx context.Context, id string) error {
 	if !idRe.MatchString(id) {
 		return errors.New("unknown machine")
@@ -295,8 +308,9 @@ func (d *Directory) Refresh() {
 	}
 }
 
-// Run publishes and lists until ctx ends: publish every PublishEvery and
-// when the addresses change, list every ListEvery.
+// Run publishes and lists until ctx ends: Publish every PublishEvery (it
+// writes only on a change or after HeartbeatEvery) and when the addresses
+// change, list every ListEvery.
 func (d *Directory) Run(ctx context.Context) {
 	pe, le := d.PublishEvery, d.ListEvery
 	if pe <= 0 {
@@ -332,6 +346,14 @@ func (d *Directory) Run(ctx context.Context) {
 		}
 		if d.OnList != nil {
 			d.OnList(es)
+		}
+		// Publish skips an unchanged entry, so an entry someone removed
+		// (or a repository that was emptied) is put back here.
+		if id, _ := d.ID(); !slices.ContainsFunc(es, func(e Entry) bool { return e.ID == id }) {
+			d.mu.Lock()
+			d.pubAt = time.Time{}
+			d.mu.Unlock()
+			publish()
 		}
 	}
 	publish()
