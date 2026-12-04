@@ -1270,7 +1270,7 @@ async function setManage(m, on) {
 
 async function removeMachine(m) {
   const ok = m.peer ? await confirmDialog('Remove ' + machineName(m) + ' from your machines?', [
-    h('p', {}, 'This deletes its entry from your private gh-runners-machines repository. Its runners are not touched. If gh-runners is still running there, it lists itself again within five minutes.')], 'Remove', true) : await confirmDialog('Remove ' + machineName(m) + '?', [
+    h('p', {}, 'This deletes its entry from your private gh-runners-machines repository. Its runners are not touched. If gh-runners is still running there, it lists itself again within a minute.')], 'Remove', true) : await confirmDialog('Remove ' + machineName(m) + '?', [
     h('p', {}, 'The runners on ', h('b', {}, machineName(m)), ' stay on that PC and keep running, but this main host can no longer manage them or make GitHub calls for it.'),
     h('p', { class: 'muted' }, 'To manage it again, add it as a machine again.')], 'Remove machine', true);
   if (!ok) return;
