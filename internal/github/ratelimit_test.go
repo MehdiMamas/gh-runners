@@ -71,7 +71,7 @@ func TestRateLimitBlocksUntilReset(t *testing.T) {
 	}
 	// After the reset, calls go through again.
 	defer func() { now = time.Now }()
-	now = func() time.Time { return reset.Add(time.Second) }
+	now = func() time.Time { return reset.Add(resumeJitterMax + time.Second) }
 	c.do(context.Background(), http.MethodGet, "/user", nil, nil)
 	if hits != 2 {
 		t.Fatalf("not called after reset: %d", hits)
@@ -94,5 +94,41 @@ func TestPlain403IsNotRateLimit(t *testing.T) {
 	}
 	if _, err := c.do(context.Background(), http.MethodGet, "/user", nil, nil); IsRateLimited(err) {
 		t.Fatal("blocked after a plain 403")
+	}
+}
+
+func TestWaitersAfterBlockDoNotReleaseTogether(t *testing.T) {
+	resetLimiter()
+	orig := randn
+	defer func() { now = time.Now; randn = orig }()
+	t0 := time.Unix(1_000_000, 0)
+	now = func() time.Time { return t0 }
+	limiter.until = t0.Add(time.Minute)
+	// At the reset instant, only the zero-jitter caller may go.
+	now = func() time.Time { return t0.Add(time.Minute) }
+	n := 0
+	for i := 0; i < 10; i++ {
+		randn = func(int64) int64 { return int64(time.Duration(i) * 12 * time.Second) }
+		if limiter.before() == nil {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d of 10 callers released at the reset instant, want 1", n)
+	}
+}
+
+func TestHourlyReportCountsCallsAnd304s(t *testing.T) {
+	resetLimiter()
+	for i := 0; i < 3; i++ {
+		limiter.before()
+	}
+	limiter.after(&http.Response{StatusCode: http.StatusNotModified, Header: http.Header{"X-Ratelimit-Remaining": {"4990"}, "X-Ratelimit-Limit": {"5000"}}}, "")
+	calls, nm, rem, lim := HourlyReport()
+	if calls != 3 || nm != 1 || rem != 4990 || lim != 5000 {
+		t.Fatalf("got %d %d %d/%d", calls, nm, rem, lim)
+	}
+	if calls, nm, _, _ = HourlyReport(); calls != 0 || nm != 0 {
+		t.Fatalf("not reset: %d %d", calls, nm)
 	}
 }

@@ -3,6 +3,7 @@ package github
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -46,9 +47,28 @@ type rateState struct {
 	limit     int
 	reset     time.Time
 	calls     []time.Time
+	hourCalls int // counted calls since the last HourlyReport
+	hour304   int // free 304 answers since the last HourlyReport
 }
 
 var now = time.Now
+
+// resumeJitterMax spreads the callers released by a lifted block, so they
+// don't all fire in the same second. randn is a seam for tests.
+const resumeJitterMax = 120 * time.Second
+
+var randn = func(n int64) int64 { return rand.Int63n(n) }
+
+// HourlyReport returns the calls counted since the last report (and the 304s
+// among them, which GitHub does not charge), then starts a new hour.
+func HourlyReport() (calls, notModified int, remaining, limit int) {
+	l := limiter
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	calls, notModified = l.hourCalls, l.hour304
+	l.hourCalls, l.hour304 = 0, 0
+	return calls, notModified, l.remaining, l.limit
+}
 
 // Stats returns the API use seen by this process.
 func Stats() RateStats {
@@ -75,8 +95,17 @@ func (l *rateState) before() error {
 	if now().Before(l.until) {
 		return &RateLimitError{Until: l.until}
 	}
+	// A block just lifted: each call is released at its own random moment in
+	// the next resumeJitterMax, so loops that woke together drift apart.
+	if !l.until.IsZero() && now().Before(l.until.Add(resumeJitterMax)) {
+		j := time.Duration(randn(int64(resumeJitterMax)))
+		if until := l.until.Add(j); now().Before(until) {
+			return &RateLimitError{Until: until}
+		}
+	}
 	l.trim()
 	l.calls = append(l.calls, now())
+	l.hourCalls++
 	return nil
 }
 
@@ -86,6 +115,9 @@ func (l *rateState) after(resp *http.Response, message string) error {
 	h := resp.Header
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if resp.StatusCode == http.StatusNotModified {
+		l.hour304++
+	}
 	if v, err := strconv.Atoi(h.Get("X-RateLimit-Remaining")); err == nil {
 		l.remaining = v
 	}
