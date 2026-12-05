@@ -185,3 +185,14 @@ func TestStatsShowsReleaseWhileBlocked(t *testing.T) {
 		t.Fatalf("BlockedUntil %v, want the release", got)
 	}
 }
+
+func TestLaterRetryAfterInSameBlockKeepsRelease(t *testing.T) {
+	l, t0 := blockedLimiter(t, 50*time.Second)
+	randn = func(int64) int64 { return int64(5 * time.Second) }
+	now = func() time.Time { return t0.Add(40 * time.Millisecond) }
+	resp := &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"60"}}}
+	var rl *RateLimitError
+	if err := l.after(resp, "rate limit"); !errors.As(err, &rl) || !rl.Until.Equal(t0.Add(110*time.Second)) {
+		t.Fatalf("got %v, want the first release kept", err)
+	}
+}

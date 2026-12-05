@@ -145,6 +145,10 @@ func (l *rateState) after(resp *http.Response, message string) error {
 	// keep the release drawn first.
 	if until.After(l.until) {
 		l.until = until
+	}
+	// Only a block that outlasts the drawn release is a new one: later responses
+	// of the same block carry a slightly later Retry-After.
+	if until.After(l.release) {
 		l.release = until.Add(time.Duration(randn(int64(resumeJitterMax))))
 	}
 	return &RateLimitError{Until: l.release}
