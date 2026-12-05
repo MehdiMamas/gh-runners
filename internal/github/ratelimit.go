@@ -3,6 +3,7 @@ package github
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,14 +42,33 @@ var limiter = &rateState{remaining: -1}
 
 type rateState struct {
 	mu        sync.Mutex
-	until     time.Time
+	until     time.Time // when GitHub lifts the block
+	release   time.Time // until plus this block's random jitter
 	remaining int
 	limit     int
 	reset     time.Time
 	calls     []time.Time
+	hourCalls int // counted calls since the last HourlyReport
+	hour304   int // free 304 answers since the last HourlyReport
 }
 
 var now = time.Now
+
+// resumeJitterMax is the most a lifted block's release is delayed. randn is a seam for tests.
+const resumeJitterMax = 120 * time.Second
+
+var randn = func(n int64) int64 { return rand.Int63n(n) }
+
+// HourlyReport returns the calls counted since the last report (and the 304s
+// among them, which GitHub does not charge), then starts a new hour.
+func HourlyReport() (calls, notModified int, remaining, limit int) {
+	l := limiter
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	calls, notModified = l.hourCalls, l.hour304
+	l.hourCalls, l.hour304 = 0, 0
+	return calls, notModified, l.remaining, l.limit
+}
 
 // Stats returns the API use seen by this process.
 func Stats() RateStats {
@@ -56,7 +76,11 @@ func Stats() RateStats {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.trim()
-	return RateStats{CallsLastMinute: len(l.calls), Remaining: l.remaining, Limit: l.limit, Reset: l.reset, BlockedUntil: l.until}
+	blocked := l.until
+	if l.release.After(blocked) {
+		blocked = l.release
+	}
+	return RateStats{CallsLastMinute: len(l.calls), Remaining: l.remaining, Limit: l.limit, Reset: l.reset, BlockedUntil: blocked}
 }
 
 func (l *rateState) trim() {
@@ -68,15 +92,17 @@ func (l *rateState) trim() {
 	l.calls = l.calls[i:]
 }
 
-// before refuses a call while blocked and counts it otherwise.
+// before refuses a call until the block's release time and counts it
+// otherwise. Held calls include 304 polls and writes: all of them wait.
 func (l *rateState) before() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now().Before(l.until) {
-		return &RateLimitError{Until: l.until}
+	if now().Before(l.release) {
+		return &RateLimitError{Until: l.release}
 	}
 	l.trim()
 	l.calls = append(l.calls, now())
+	l.hourCalls++
 	return nil
 }
 
@@ -86,6 +112,9 @@ func (l *rateState) after(resp *http.Response, message string) error {
 	h := resp.Header
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if resp.StatusCode == http.StatusNotModified {
+		l.hour304++
+	}
 	if v, err := strconv.Atoi(h.Get("X-RateLimit-Remaining")); err == nil {
 		l.remaining = v
 	}
@@ -111,8 +140,18 @@ func (l *rateState) after(resp *http.Response, message string) error {
 	if !until.After(now()) {
 		until = now().Add(time.Minute) // secondary limit with no hint
 	}
-	l.until = until
-	return &RateLimitError{Until: until}
+	// One random release per block, so the daemons on several machines don't
+	// all resume at the reset. Responses already in flight for the same block
+	// keep the release drawn first.
+	if until.After(l.until) {
+		l.until = until
+	}
+	// Only a block that outlasts the drawn release is a new one: later responses
+	// of the same block carry a slightly later Retry-After.
+	if until.After(l.release) {
+		l.release = until.Add(time.Duration(randn(int64(resumeJitterMax))))
+	}
+	return &RateLimitError{Until: l.release}
 }
 
 // resetLimiter is for tests.

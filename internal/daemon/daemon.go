@@ -226,6 +226,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go d.member.Run(ctx)
 	go d.syncLoop(ctx)
 	go d.dockerLoop(ctx)
+	go d.apiCountLoop(ctx)
 	go d.jit.loop(ctx)
 	go d.updateLoop(ctx)
 	go dash.CIWatch(ctx)
