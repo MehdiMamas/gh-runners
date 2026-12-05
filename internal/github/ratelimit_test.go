@@ -164,3 +164,24 @@ func TestHourlyReportCountsCallsAnd304s(t *testing.T) {
 		t.Fatalf("not reset: %d %d", calls, nm)
 	}
 }
+
+func TestInFlightLimitedResponseKeepsRelease(t *testing.T) {
+	l, t0 := blockedLimiter(t, 50*time.Second)
+	randn = func(int64) int64 { return int64(5 * time.Second) }
+	resp := &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"60"}}}
+	var rl *RateLimitError
+	if err := l.after(resp, "rate limit"); !errors.As(err, &rl) || !rl.Until.Equal(t0.Add(110*time.Second)) {
+		t.Fatalf("second response: %v, want the first release kept", err)
+	}
+}
+
+func TestStatsShowsReleaseWhileBlocked(t *testing.T) {
+	l, t0 := blockedLimiter(t, 50*time.Second)
+	orig := limiter
+	limiter = l
+	t.Cleanup(func() { limiter = orig })
+	now = func() time.Time { return t0.Add(70 * time.Second) }
+	if got := Stats().BlockedUntil; !got.Equal(t0.Add(110 * time.Second)) {
+		t.Fatalf("BlockedUntil %v, want the release", got)
+	}
+}

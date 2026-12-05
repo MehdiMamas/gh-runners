@@ -76,7 +76,11 @@ func Stats() RateStats {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.trim()
-	return RateStats{CallsLastMinute: len(l.calls), Remaining: l.remaining, Limit: l.limit, Reset: l.reset, BlockedUntil: l.until}
+	blocked := l.until
+	if l.release.After(blocked) {
+		blocked = l.release
+	}
+	return RateStats{CallsLastMinute: len(l.calls), Remaining: l.remaining, Limit: l.limit, Reset: l.reset, BlockedUntil: blocked}
 }
 
 func (l *rateState) trim() {
@@ -136,10 +140,13 @@ func (l *rateState) after(resp *http.Response, message string) error {
 	if !until.After(now()) {
 		until = now().Add(time.Minute) // secondary limit with no hint
 	}
-	l.until = until
 	// One random release per block, so the daemons on several machines don't
-	// all resume at the reset.
-	l.release = until.Add(time.Duration(randn(int64(resumeJitterMax))))
+	// all resume at the reset. Responses already in flight for the same block
+	// keep the release drawn first.
+	if until.After(l.until) {
+		l.until = until
+		l.release = until.Add(time.Duration(randn(int64(resumeJitterMax))))
+	}
 	return &RateLimitError{Until: l.release}
 }
 
