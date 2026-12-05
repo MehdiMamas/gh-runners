@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -45,6 +46,9 @@ func TestETagReturnsCachedBodyOn304(t *testing.T) {
 
 func TestRateLimitBlocksUntilReset(t *testing.T) {
 	resetLimiter()
+	orig := randn
+	randn = func(int64) int64 { return 0 }
+	defer func() { randn = orig }()
 	reset := time.Now().Add(10 * time.Minute).Truncate(time.Second)
 	var hits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,24 +101,52 @@ func TestPlain403IsNotRateLimit(t *testing.T) {
 	}
 }
 
-func TestWaitersAfterBlockDoNotReleaseTogether(t *testing.T) {
-	resetLimiter()
+func blockedLimiter(t *testing.T, jitter time.Duration) (*rateState, time.Time) {
+	t.Helper()
 	orig := randn
-	defer func() { now = time.Now; randn = orig }()
+	randn = func(int64) int64 { return int64(jitter) }
+	t.Cleanup(func() { randn = orig; now = time.Now })
+	l := &rateState{remaining: -1}
 	t0 := time.Unix(1_000_000, 0)
 	now = func() time.Time { return t0 }
-	limiter.until = t0.Add(time.Minute)
-	// At the reset instant, only the zero-jitter caller may go.
-	now = func() time.Time { return t0.Add(time.Minute) }
-	n := 0
-	for i := 0; i < 10; i++ {
-		randn = func(int64) int64 { return int64(time.Duration(i) * 12 * time.Second) }
-		if limiter.before() == nil {
-			n++
+	resp := &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"60"}}}
+	if l.after(resp, "rate limit") == nil {
+		t.Fatal("not blocked")
+	}
+	return l, t0
+}
+
+func TestReleaseIsOneStoredTimePerBlock(t *testing.T) {
+	l, t0 := blockedLimiter(t, 50*time.Second)
+	release := t0.Add(110 * time.Second)
+	for _, at := range []time.Duration{0, 61 * time.Second, 109 * time.Second} {
+		now = func() time.Time { return t0.Add(at) }
+		var rl *RateLimitError
+		if err := l.before(); !errors.As(err, &rl) || !rl.Until.Equal(release) {
+			t.Fatalf("at %v: %v, want held until %v", at, err, release)
 		}
 	}
-	if n != 1 {
-		t.Fatalf("%d of 10 callers released at the reset instant, want 1", n)
+	now = func() time.Time { return release }
+	if err := l.before(); err != nil {
+		t.Fatalf("at release: %v", err)
+	}
+}
+
+func TestCallAfterReleaseAlwaysPasses(t *testing.T) {
+	l, t0 := blockedLimiter(t, 119*time.Second)
+	now = func() time.Time { return t0.Add(time.Hour) }
+	for i := 0; i < 20; i++ {
+		if err := l.before(); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+}
+
+func TestBlocksGetDifferentReleases(t *testing.T) {
+	a, _ := blockedLimiter(t, 10*time.Second)
+	b, _ := blockedLimiter(t, 90*time.Second)
+	if a.release.Equal(b.release) {
+		t.Fatal("same release time")
 	}
 }
 

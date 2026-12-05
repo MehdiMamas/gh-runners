@@ -42,7 +42,8 @@ var limiter = &rateState{remaining: -1}
 
 type rateState struct {
 	mu        sync.Mutex
-	until     time.Time
+	until     time.Time // when GitHub lifts the block
+	release   time.Time // until plus this block's random jitter
 	remaining int
 	limit     int
 	reset     time.Time
@@ -53,8 +54,7 @@ type rateState struct {
 
 var now = time.Now
 
-// resumeJitterMax spreads the callers released by a lifted block, so they
-// don't all fire in the same second. randn is a seam for tests.
+// resumeJitterMax is the most a lifted block's release is delayed. randn is a seam for tests.
 const resumeJitterMax = 120 * time.Second
 
 var randn = func(n int64) int64 { return rand.Int63n(n) }
@@ -88,20 +88,13 @@ func (l *rateState) trim() {
 	l.calls = l.calls[i:]
 }
 
-// before refuses a call while blocked and counts it otherwise.
+// before refuses a call until the block's release time and counts it
+// otherwise. Held calls include 304 polls and writes: all of them wait.
 func (l *rateState) before() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now().Before(l.until) {
-		return &RateLimitError{Until: l.until}
-	}
-	// A block just lifted: each call is released at its own random moment in
-	// the next resumeJitterMax, so loops that woke together drift apart.
-	if !l.until.IsZero() && now().Before(l.until.Add(resumeJitterMax)) {
-		j := time.Duration(randn(int64(resumeJitterMax)))
-		if until := l.until.Add(j); now().Before(until) {
-			return &RateLimitError{Until: until}
-		}
+	if now().Before(l.release) {
+		return &RateLimitError{Until: l.release}
 	}
 	l.trim()
 	l.calls = append(l.calls, now())
@@ -144,7 +137,10 @@ func (l *rateState) after(resp *http.Response, message string) error {
 		until = now().Add(time.Minute) // secondary limit with no hint
 	}
 	l.until = until
-	return &RateLimitError{Until: until}
+	// One random release per block, so the daemons on several machines don't
+	// all resume at the reset.
+	l.release = until.Add(time.Duration(randn(int64(resumeJitterMax))))
+	return &RateLimitError{Until: l.release}
 }
 
 // resetLimiter is for tests.
