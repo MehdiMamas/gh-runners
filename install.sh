@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 # Installs gh-runners on macOS or Linux:
 #   curl -fsSL https://raw.githubusercontent.com/MehdiMamas/gh-runners/main/install.sh | sh
-# Options (environment): GH_RUNNERS_VERSION=v0.1.0, GH_RUNNERS_BIN=~/.local/bin
+# Options (environment): GH_RUNNERS_VERSION=v0.1.0, GH_RUNNERS_BIN=~/.local/bin,
+# GH_RUNNERS_NO_PATH=1 to leave your shell profile alone
 # To join a main host, add the code from Add a machine on its dashboard:
 #   curl -fsSL .../install.sh | sh -s -- --join <code>
 set -eu
@@ -62,10 +63,41 @@ mv -f "$tmp/$asset" "$bin/gh-runners"
 echo "Installed $bin/gh-runners"
 "$bin/gh-runners" --version
 
+# add_path puts $bin on the PATH of new terminals, through the profile of the
+# user's shell. It fails for a shell it does not know.
+add_path() {
+	line="export PATH=\"$bin:\$PATH\" # added by gh-runners"
+	shell=${SHELL:-}
+	case "${shell##*/}" in
+	zsh) profile=${ZDOTDIR:-$HOME}/.zshrc ;;
+	bash)
+		profile=$HOME/.bashrc
+		# Terminals on macOS open login shells, which skip .bashrc.
+		# They read .profile only when there is no .bash_profile.
+		if [ "$os" = darwin ]; then
+			profile=$HOME/.bash_profile
+			if [ ! -e "$profile" ] && [ -e "$HOME/.profile" ]; then profile=$HOME/.profile; fi
+		fi ;;
+	fish)
+		profile=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/gh-runners.fish
+		line="set -gx PATH \"$bin\" \$PATH # added by gh-runners"
+		mkdir -p "${profile%/*}" 2>/dev/null || return 1 ;;
+	*) return 1 ;;
+	esac
+	grep -qsF "$line" "$profile" || printf '\n%s\n' "$line" 2>/dev/null >>"$profile" || return 1
+}
+run=gh-runners
 case ":$PATH:" in
 *":$bin:"*) ;;
-*) echo "Note: $bin is not on your PATH. Add this to your shell profile:"
-	echo "  export PATH=\"$bin:\$PATH\"" ;;
+*)
+	run=$bin/gh-runners
+	if [ -z "${GH_RUNNERS_NO_PATH:-}" ] && add_path; then
+		echo "Added $bin to your PATH in $profile (open a new terminal to pick it up)."
+		run="gh-runners in a new terminal, or $run in this one,"
+	else
+		echo "Note: $bin is not on your PATH. Add this to your shell profile:"
+		echo "  export PATH=\"$bin:\$PATH\""
+	fi ;;
 esac
 if "$bin/gh-runners" service status 2>/dev/null | grep -q "running: *true"; then
 	echo "Restarting the background service to load the new version ..."
@@ -83,5 +115,5 @@ if [ -n "$join" ]; then
 	"$bin/gh-runners" join "$join"
 	echo "Done: the main host manages this machine now."
 else
-	echo "Next: run gh-runners to open the dashboard in your browser"
+	echo "Next: run $run to open the dashboard in your browser"
 fi

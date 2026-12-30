@@ -47,8 +47,8 @@ jobs:
           key=$(tr -d '[:space:]' < ~/.gh-runners/ui-secret)
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://$addr/")" = 401
           curl -s -L -c "$RUNNER_TEMP/jar" -o /dev/null -w '%{http_code}\n' "http://$addr/?k=$key" | grep -x 200
-          curl -s -b "$RUNNER_TEMP/jar" -H 'X-GHR: 1' "http://$addr/api/auth" | tee "$RUNNER_TEMP/auth.json"
-          jq -e '.can_device == true and ((.login // "") == "")' "$RUNNER_TEMP/auth.json"
+          curl -s -b "$RUNNER_TEMP/jar" -H 'X-GHR: 1' "http://$addr/api/state" | jq .auth | tee "$RUNNER_TEMP/auth.json"
+          jq -e '.can_device and (.signed_in | not)' "$RUNNER_TEMP/auth.json"
           ls ~/.gh-runners
       - name: uninstall
         run: |
@@ -89,9 +89,9 @@ jobs:
           $key = (Get-Content -Raw ~/.gh-runners/ui-secret).Trim()
           $r = Invoke-WebRequest -UseBasicParsing "http://$addr/?k=$key" -SessionVariable s
           if ($r.StatusCode -ne 200) { throw $r.StatusCode }
-          $a = Invoke-RestMethod "http://$addr/api/auth" -WebSession $s -Headers @{ 'X-GHR' = '1' }
+          $a = (Invoke-RestMethod "http://$addr/api/state" -WebSession $s -Headers @{ 'X-GHR' = '1' }).auth
           $a | ConvertTo-Json -Compress
-          if (-not $a.can_device -or $a.login) { throw 'no sign-in offered' }
+          if (-not $a.can_device -or $a.signed_in) { throw 'no sign-in offered' }
       - name: uninstall
         run: |
           $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
