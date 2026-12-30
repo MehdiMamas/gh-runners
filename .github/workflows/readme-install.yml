@@ -18,10 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, login: zsh }
-          - { os: macos-15-intel, login: zsh }
-          - { os: ubuntu-latest, login: bash }
-          - { os: ubuntu-24.04-arm, login: bash }
+          # Terminals open a login shell on macOS and a plain one on Linux.
+          - { os: macos-latest, shell: zsh, flags: -lic }
+          - { os: macos-15-intel, shell: zsh, flags: -lic }
+          - { os: ubuntu-latest, shell: bash, flags: -ic }
+          - { os: ubuntu-24.04-arm, shell: bash, flags: -ic }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -35,9 +36,9 @@ jobs:
           cat "$RUNNER_TEMP/install"
           cat > "$RUNNER_TEMP/new-terminal" <<'END'
           # Runs $1 with only what a new terminal has, not what this job added.
-          sh=/bin/${{ matrix.login }}
+          sh=/bin/${{ matrix.shell }}
           exec env -i HOME="$HOME" USER="$USER" TERM=xterm SHELL=$sh PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
-            XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" $sh -lic "$1"
+            XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" $sh ${{ matrix.flags }} "$1"
           END
           bash "$RUNNER_TEMP/new-terminal" "$(cat "$RUNNER_TEMP/install")"
       - name: 2. open the dashboard, in a new terminal
