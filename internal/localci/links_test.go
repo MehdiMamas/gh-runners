@@ -159,3 +159,31 @@ func TestExtractNeverWritesThroughEscapingLink(t *testing.T) {
 		}
 	}
 }
+
+// Two links with one name, as "X" and "x" are on a disk that ignores case:
+// the second is not copied through the first to a place outside.
+func TestExtractNeverCopiesThroughTakenName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need a privilege on Windows")
+	}
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside.txt")
+	if err := os.WriteFile(outside, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tb := makeLinkTarball(t, []tarEntry{
+		{name: "payload", body: "evil"},
+		{name: "x", link: outside},
+		{name: "x", link: "payload"},
+	})
+	skipped, err := Extract(tb, filepath.Join(dir, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, outside); got != "mine" {
+		t.Fatalf("file outside the workspace = %q", got)
+	}
+	if len(skipped) != 1 || !strings.Contains(skipped[0], "exists already") {
+		t.Errorf("skipped = %q", skipped)
+	}
+}

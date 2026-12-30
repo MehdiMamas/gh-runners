@@ -193,7 +193,7 @@ func Extract(tarball, dest string) ([]string, error) {
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return resolveLinks(dest, links), nil
+			return resolveLinks(root, links), nil
 		}
 		if err != nil {
 			return nil, err
@@ -227,7 +227,7 @@ func Extract(tarball, dest string) ([]string, error) {
 		case tar.TypeSymlink:
 			if err = root.MkdirAll(filepath.Dir(name), 0o755); err == nil {
 				if err = symlink(root, h.Linkname, name); err != nil {
-					links = append(links, pendingLink{filepath.Join(dest, name), h.Linkname})
+					links = append(links, pendingLink{name, h.Linkname})
 					err = nil
 				}
 			}

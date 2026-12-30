@@ -5,6 +5,7 @@ package localci
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,6 +105,10 @@ func (s *stringList) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// jobIDRe is GitHub's own rule for job ids. It matters here because the id
+// names the job's folder and log file.
+var jobIDRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
+
 // ParseWorkflow parses ci.yml.
 func ParseWorkflow(data []byte) (*Workflow, error) {
 	var doc struct {
@@ -118,6 +123,9 @@ func ParseWorkflow(data []byte) (*Workflow, error) {
 	w := &Workflow{Jobs: map[string]*Job{}}
 	for i := 0; i+1 < len(doc.Jobs.Content); i += 2 {
 		name, node := doc.Jobs.Content[i].Value, doc.Jobs.Content[i+1]
+		if !jobIDRe.MatchString(name) {
+			return nil, fmt.Errorf("job %q: a job id starts with a letter or _ and holds only letters, digits, - and _", name)
+		}
 		var rj rawJob
 		if err := node.Decode(&rj); err != nil {
 			return nil, fmt.Errorf("job %s: %w", name, err)
