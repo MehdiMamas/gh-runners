@@ -32,3 +32,16 @@ func TestRequiresNeedTools(t *testing.T) {
 		t.Fatalf("plain job: %v %v", tools, emu)
 	}
 }
+
+// A job id names a folder that is deleted after the run, so one that is a
+// path must never get that far.
+func TestParseWorkflowRefusesPathJobIDs(t *testing.T) {
+	for _, id := range []string{"../../x", "a/b", `a\b`, "..", "", "1a", "C:x"} {
+		if _, err := ParseWorkflow([]byte("jobs:\n  '" + id + "':\n    runs-on: ubuntu-latest\n")); err == nil {
+			t.Errorf("job id %q was accepted", id)
+		}
+	}
+	if _, err := ParseWorkflow([]byte("jobs:\n  _build-2:\n    runs-on: ubuntu-latest\n")); err != nil {
+		t.Error(err)
+	}
+}
