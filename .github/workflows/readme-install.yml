@@ -28,19 +28,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: 1. install
         env:
-          SHELL: /bin/${{ matrix.login }}
           REPO_REF: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           # A pull request tests its own install.sh.
           scripts/readme-commands.sh sh 1 | sed "s|/main/|/$REPO_REF/|" > "$RUNNER_TEMP/install"
           cat "$RUNNER_TEMP/install"
-          bash "$RUNNER_TEMP/install"
+          cat > "$RUNNER_TEMP/new-terminal" <<'END'
+          # Runs $1 with only what a new terminal has, not what this job added.
+          sh=/bin/${{ matrix.login }}
+          exec env -i HOME="$HOME" USER="$USER" TERM=xterm SHELL=$sh PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+            XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" $sh -lic "$1"
+          END
+          bash "$RUNNER_TEMP/new-terminal" "$(cat "$RUNNER_TEMP/install")"
       - name: 2. open the dashboard, in a new terminal
         run: |
-          # env -i: only what a new terminal has, not what this job added.
-          new() { env -i HOME="$HOME" USER="$USER" TERM=xterm SHELL=/bin/${{ matrix.login }} PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" /bin/${{ matrix.login }} -lic "$1"; }
-          new 'command -v gh-runners; gh-runners --version'
-          new "$(scripts/readme-commands.sh sh 2)"
+          bash "$RUNNER_TEMP/new-terminal" 'command -v gh-runners; gh-runners --version'
+          bash "$RUNNER_TEMP/new-terminal" "$(scripts/readme-commands.sh sh 2)"
       - name: the dashboard answers and offers a sign-in
         run: |
           addr=$(jq -r .addr ~/.gh-runners/daemon.json)
@@ -53,10 +56,10 @@ jobs:
       - name: uninstall
         run: |
           scripts/readme-commands.sh sh 3 > "$RUNNER_TEMP/uninstall"; cat "$RUNNER_TEMP/uninstall"
-          export PATH="$HOME/.local/bin:$PATH"
-          bash -e "$RUNNER_TEMP/uninstall"
+          bash "$RUNNER_TEMP/new-terminal" "$(cat "$RUNNER_TEMP/uninstall")"
+          sleep 3
           test ! -e ~/.gh-runners
-          sleep 3; test ! -e ~/.gh-runners
+          test ! -e ~/.local/bin/gh-runners
           ! pgrep -fl 'gh-runners daemon'
       - name: daemon log
         if: failure()

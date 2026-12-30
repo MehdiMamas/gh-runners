@@ -20,3 +20,18 @@ func TestEditLabels(t *testing.T) {
 		}
 	}
 }
+
+// The README's uninstall steps start with remove --all, also for someone who
+// installed gh-runners and never signed in.
+func TestRemoveAllWithoutRunnersNeedsNoSignIn(t *testing.T) {
+	t.Setenv("GH_RUNNERS_HOME", t.TempDir())
+	t.Setenv("GH_RUNNERS_NO_GH_CLI", "1")
+	for _, k := range []string{"GH_RUNNERS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"} {
+		t.Setenv(k, "")
+	}
+	cmd := newRemoveCmd()
+	cmd.SetArgs([]string{"--all"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -151,7 +151,9 @@ func newRemoveCmd() *cobra.Command {
 			var targets []store.Runner
 			var err error
 			if all {
-				targets, err = store.List()
+				if targets, err = store.List(); err == nil && len(targets) == 0 {
+					return noRunners() // needs no sign-in
+				}
 			} else {
 				targets, err = findRunners(args, sel)
 			}

@@ -89,3 +89,8 @@ func promptSecret(label string) (string, error) {
 	err := huh.NewInput().Title(strings.TrimSpace(label)).EchoMode(huh.EchoModePassword).Value(&v).Run()
 	return v, err
 }
+
+func noRunners() error {
+	fmt.Println("No runners on this machine.")
+	return nil
+}
