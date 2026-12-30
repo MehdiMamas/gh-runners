@@ -54,7 +54,7 @@ func newCIRunCmd() *cobra.Command {
 		Short: "Run the jobs of one pull request here and print the results",
 		Example: `  gh-runners ci run owner/repo 12 --dry-run     # run and print, post nothing
   gh-runners ci run owner/repo 12 --jobs backend
-  gh-runners ci run owner/repo 12 --machine DESKTOP-MEHDI --json`,
+  gh-runners ci run owner/repo 12 --machine BUILD-PC --json`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, repo, err := splitRepo(args[0])

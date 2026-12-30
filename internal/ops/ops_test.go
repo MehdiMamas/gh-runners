@@ -54,12 +54,12 @@ func TestRepoFilter(t *testing.T) {
 func TestLabels(t *testing.T) {
 	defer func(f func() bool) { DockerAvailable = f }(DockerAvailable)
 	DockerAvailable = func() bool { return false }
-	cfg := store.Config{Labels: []string{"gh-runners", "GPU"}, RunnerName: "Mehdi's MacBook Pro"}
+	cfg := store.Config{Labels: []string{"gh-runners", "GPU"}, RunnerName: "Anna's MacBook Pro"}
 	got := strings.Join(Labels(cfg, []string{"gpu", " big ", ""}), ",")
-	if want := "gh-runners,GPU,mehdi-s-macbook-pro,big"; got != want {
+	if want := "gh-runners,GPU,anna-s-macbook-pro,big"; got != want {
 		t.Errorf("Labels = %s, want %s", got, want)
 	}
-	if MachineName(cfg) != "Mehdi's MacBook Pro" {
+	if MachineName(cfg) != "Anna's MacBook Pro" {
 		t.Error("MachineName should use RunnerName")
 	}
 }

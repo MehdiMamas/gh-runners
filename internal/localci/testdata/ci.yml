@@ -35,12 +35,12 @@ jobs:
         with:
           filters: |
             backend:
-              - 'aces_backend/**'
+              - 'app_backend/**'
               - 'packages/shared/**'
               - '.nvmrc'
               - '.github/workflows/ci.yml'
             dashboard:
-              - 'aces_dashboard/**'
+              - 'app_dashboard/**'
               - 'packages/shared/**'
               - 'design/tokens/**'
               - '.nvmrc'
@@ -53,28 +53,28 @@ jobs:
               - '.nvmrc'
               - '.github/workflows/ci.yml'
             legacy:
-              - 'aces_dashboard/src/data/legacy/**'
-              - 'aces_dashboard/package.json'
-              - 'aces_dashboard/package-lock.json'
+              - 'app_dashboard/src/data/legacy/**'
+              - 'app_dashboard/package.json'
+              - 'app_dashboard/package-lock.json'
               - 'package.json'
               - 'package-lock.json'
               - '.nvmrc'
               - '.github/workflows/ci.yml'
             legacy_two_screen:
-              - 'aces_dashboard/src/**'
-              - 'aces_dashboard/test/legacy-golden/**'
-              - 'aces_dashboard/package.json'
-              - 'aces_dashboard/package-lock.json'
-              - 'aces_dashboard/vite.config.*'
-              - 'aces_backend/integration/bridge/fixtures.js'
+              - 'app_dashboard/src/**'
+              - 'app_dashboard/test/legacy-golden/**'
+              - 'app_dashboard/package.json'
+              - 'app_dashboard/package-lock.json'
+              - 'app_dashboard/vite.config.*'
+              - 'app_backend/integration/bridge/fixtures.js'
               - 'package.json'
               - 'package-lock.json'
               - '.nvmrc'
               - '.github/workflows/ci.yml'
             dashboard_e2e:
-              - 'aces_dashboard/**'
+              - 'app_dashboard/**'
               - 'packages/shared/**'
-              - 'aces_backend/**'
+              - 'app_backend/**'
               - 'firebase/**'
               - 'firestore.rules'
               - 'package.json'
@@ -82,15 +82,15 @@ jobs:
               - '.nvmrc'
               - '.github/workflows/ci.yml'
             legacy_golden:
-              - 'aces_dashboard/test/legacy-golden/**'
-              - 'aces_backend/integration/bridge/fixtures.js'
+              - 'app_dashboard/test/legacy-golden/**'
+              - 'app_backend/integration/bridge/fixtures.js'
               - 'firebase.json'
               - 'package.json'
               - 'package-lock.json'
               - '.nvmrc'
               - '.github/workflows/ci.yml'
             mobile:
-              - 'aces_mobile/**'
+              - 'app_mobile/**'
               - 'packages/shared/**'
               - 'design/tokens/**'
               - '.github/workflows/ci.yml'
@@ -105,14 +105,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: aces_backend
+        working-directory: app_backend
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: aces_backend/package-lock.json
+          cache-dependency-path: app_backend/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npm test
@@ -123,14 +123,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: aces_dashboard
+        working-directory: app_dashboard
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: aces_dashboard/package-lock.json
+          cache-dependency-path: app_dashboard/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -168,23 +168,23 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            aces_dashboard/test/legacy-golden/package-lock.json
+            app_dashboard/test/legacy-golden/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - run: npm ci
       - run: npm ci
-        working-directory: aces_dashboard/test/legacy-golden
+        working-directory: app_dashboard/test/legacy-golden
       - run: npx playwright install --with-deps chromium
-        working-directory: aces_dashboard/test/legacy-golden
+        working-directory: app_dashboard/test/legacy-golden
       # Records the old dispatcher again and fails when fixtures/ differ.
       - run: npm run test:legacy-golden
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: legacy-golden-actual
-          path: aces_dashboard/test/legacy-golden/recorded-actual
+          path: app_dashboard/test/legacy-golden/recorded-actual
           if-no-files-found: ignore
 
   legacy-two-screen:
@@ -199,26 +199,26 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            aces_dashboard/package-lock.json
-            aces_dashboard/test/legacy-golden/package-lock.json
+            app_dashboard/package-lock.json
+            app_dashboard/test/legacy-golden/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - run: npm ci
       - run: npm ci
-        working-directory: aces_dashboard
+        working-directory: app_dashboard
       - run: npm ci
-        working-directory: aces_dashboard/test/legacy-golden
+        working-directory: app_dashboard/test/legacy-golden
       - run: npx playwright install --with-deps chromium
-        working-directory: aces_dashboard/test/legacy-golden
+        working-directory: app_dashboard/test/legacy-golden
       # The old dispatcher and the new dashboard side by side on one emulator database.
       - run: npm run test:legacy-two-screen
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: legacy-two-screen-actual
-          path: aces_dashboard/test/legacy-golden/recorded-actual
+          path: app_dashboard/test/legacy-golden/recorded-actual
           if-no-files-found: ignore
 
   # A real browser clicks through the dashboard on the Firebase emulators (Auth + Firestore) with the real backend.
@@ -234,27 +234,27 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            aces_dashboard/package-lock.json
-            aces_backend/package-lock.json
+            app_dashboard/package-lock.json
+            app_backend/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - run: npm ci
       - run: npm ci
-        working-directory: aces_dashboard
+        working-directory: app_dashboard
       - run: npm ci
-        working-directory: aces_backend
+        working-directory: app_backend
       - run: npx playwright install --with-deps chromium
-        working-directory: aces_dashboard
+        working-directory: app_dashboard
       - run: npm run test:dashboard-e2e
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dashboard-e2e-report
           path: |
-            aces_dashboard/e2e/playwright-report
-            aces_dashboard/e2e/test-results
+            app_dashboard/e2e/playwright-report
+            app_dashboard/e2e/test-results
           if-no-files-found: ignore
 
   legacy-e2e:
@@ -269,14 +269,14 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            aces_dashboard/package-lock.json
+            app_dashboard/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - run: npm ci
       - run: npm ci
-        working-directory: aces_dashboard
+        working-directory: app_dashboard
       - run: npm run test:legacy
 
   mobile:
@@ -285,7 +285,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: aces_mobile
+        working-directory: app_mobile
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: subosito/flutter-action@v2

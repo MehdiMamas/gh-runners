@@ -44,7 +44,7 @@ func TestParseWorkflow(t *testing.T) {
 	if !wf.Jobs["ci-passed"].IsAggregate() || wf.Jobs["backend"].IsAggregate() {
 		t.Error("aggregate detection wrong")
 	}
-	if wf.Jobs["backend"].WorkDir != "aces_backend" {
+	if wf.Jobs["backend"].WorkDir != "app_backend" {
 		t.Errorf("default working-directory = %q", wf.Jobs["backend"].WorkDir)
 	}
 }
