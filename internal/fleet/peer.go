@@ -72,12 +72,14 @@ type Peers struct {
 	PublishEvery, ListEvery, DialEvery time.Duration
 
 	// RelayURL is the relay that links machines which cannot reach each
-	// other directly; empty means no relay (the daemon passes
-	// RelayURLFromEnv()). wants, relayT and directDial are for tests.
-	RelayURL   string
-	wants      wantsStore
-	relayT     relayTimes
-	directDial func(ctx context.Context, e Entry) error // runs before the direct dial; an error fails it
+	// other directly; empty means none. With RelayAccount the account's own
+	// setting (Directory.AccountRelay) decides instead. wants, relayT and
+	// directDial are for tests.
+	RelayURL     string
+	RelayAccount bool
+	wants        wantsStore
+	relayT       relayTimes
+	directDial   func(ctx context.Context, e Entry) error // runs before the direct dial; an error fails it
 
 	mu       sync.Mutex
 	run      *peerRun

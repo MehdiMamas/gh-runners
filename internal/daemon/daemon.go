@@ -182,7 +182,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		CIDir:        d.member.CIDir,
 		CITools:      d.member.CITools,
 		CIEmulatorOK: d.member.CIEmulatorOK,
-		RelayURL:     fleet.RelayURLFromEnv(),
+	}
+	if u, set := fleet.RelayURLFromEnv(); set {
+		d.peers.RelayURL = u
+	} else {
+		d.peers.RelayAccount = true
 	}
 	if c, err := store.LoadConfig(); err != nil {
 		d.Log.Printf("config: %v (account machines listen on loopback and Tailscale only)", err)

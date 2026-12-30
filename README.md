@@ -74,8 +74,8 @@ A runner runs the code in your workflows on your computer, as your user, with yo
 
 - **Use it for private repos you trust.** On a public repo, anyone can open a pull request whose code would run on your machine. gh-runners refuses public repos unless you insist.
 - **There is no sandbox around a job.** For more distance, use a separate user account or a virtual machine.
-- **Your GitHub token is only ever sent to GitHub.** The dashboard only answers on your own computer.
-- **Linked PCs talk over an encrypted connection.** If they can't reach each other directly, they meet through a small relay that can't read what they send. [You can turn it off](docs/machines.md#pcs-on-the-same-github-account).
+- **Your GitHub token is only sent to GitHub,** and to your own relay if you set one up. The dashboard only answers on your own computer.
+- **Linked PCs talk over an encrypted connection.** They link directly, or through [a relay you run yourself](relay/README.md). There is no shared server.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 

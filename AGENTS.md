@@ -90,7 +90,7 @@ machine must run a version that reports which runners are busy.
 - Every local CI job's processes join one Windows job object with kill-on-close (`proc.Group`, `localci.RunJob`, #122), so nothing a step started outlives the job, its cancel or the daemon.
 
 ## Account machines through the relay (#94)
-- PCs on one GitHub account link directly first. When the direct dial fails and a link is wanted, `internal/fleet/relay.go` links through a WebSocket relay (`GH_RUNNERS_RELAY_URL`, default `fleet.DefaultRelayURL`; empty turns it off). The same mutual TLS runs inside the pipe, so the relay sees no plaintext. Close codes 4408/4409 are normal failed attempts, retried on the next round without a log line.
+- PCs on one GitHub account link directly first. When the direct dial fails and a link is wanted, `internal/fleet/relay.go` links through a WebSocket relay (`relayurl.go`: `GH_RUNNERS_RELAY_URL` if set, else `relay.json` in the machines repository, written by `gh-runners relay`; none by default, and never put a shared one back: it gets the user's GitHub token). The server is in `relay/` (`npm test`). The same mutual TLS runs inside the pipe, so the relay sees no plaintext. Close codes 4408/4409 are normal failed attempts, retried on the next round without a log line.
 - Wake files: `wants/<target id>.json` in `<login>/gh-runners-machines`, `{"from":{"<dialer id>":"<RFC3339 until>"}}`. The dialer writes its entry (2 min), the target polls its own file every 10 s and connects as `accept`.
 - Directory writes (`internal/fleet/directory.go`): `Publish` runs every 5 min but writes `machines/<id>.json` only when the entry changed (ignoring `Updated`) or `HeartbeatEvery` (24 h) has passed; every write is a commit in the private repo. `Run` publishes again at once when a list lacks this machine (entry removed), so a removed running machine is back within `ListEvery`. `StaleAfter` stays two weeks. Listings and file GETs use the client's ETag cache (304s are free); the daemon keeps one client so the cache lives.
 - A link is "wanted" for 2 minutes after a Machines tab request (`Peers.WantAll`), and a `Peers.Call` or `PeerExecutor.RunJob` to an unlinked peer waits up to 25 s for it. A relay link idle for 2 minutes and not wanted is closed.
@@ -105,7 +105,7 @@ By default the machines ports (the main host's 47322 and the account
 machines' 47323) listen on loopback and on this PC's Tailscale addresses
 only, never on the LAN, and the LAN addresses are not advertised. Set
 `"fleet_lan": true` in `config.json` to listen on every interface as before.
-PCs without Tailscale still reach each other through the relay. A PC that
+PCs without Tailscale need `fleet_lan` or a relay of their own. A PC that
 joined a main host over the LAN, with no Tailscale, cannot reach a host that
 has `fleet_lan` unset: set `"fleet_lan": true` on that host. A change takes
 effect at the next daemon start (or the next time the main host is switched

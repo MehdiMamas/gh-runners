@@ -280,12 +280,56 @@ func TestRelayOffByDefault(t *testing.T) {
 		t.Fatal("relay on without a URL")
 	}
 	t.Setenv("GH_RUNNERS_RELAY_URL", "")
-	if RelayURLFromEnv() != "" {
+	if u, set := RelayURLFromEnv(); u != "" || !set {
 		t.Fatal("empty env must turn the relay off")
 	}
 	os.Unsetenv("GH_RUNNERS_RELAY_URL")
-	if RelayURLFromEnv() != DefaultRelayURL {
-		t.Fatal("default relay URL")
+	if u, set := RelayURLFromEnv(); u != "" || set {
+		t.Fatalf("a relay nobody chose: %q", u)
+	}
+}
+
+// An account that set no relay never contacts one, even while links are
+// wanted; the moment it sets its own, its PCs link through it, and off stops
+// that again.
+func TestRelayIsTheAccountsChoice(t *testing.T) {
+	rl, ws, a, b := relayPair(t, time.Hour, time.Minute, func(p *Peers) {
+		p.RelayURL, p.RelayAccount = "", true
+		p.relayT.account = 50 * time.Millisecond
+		p.relayT.wait = 300 * time.Millisecond
+	})
+	a.WantAll()
+	if _, _, err := a.Call(context.Background(), b.ID(), "GET", "/api/state", nil); err == nil {
+		t.Fatal("reached an unreachable PC without a relay")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if rl.pairs() != 0 || ws.puts != 0 || len(rl.tokens) != 0 {
+		t.Fatalf("used a relay nobody set: pairs %d, wakes %d, tokens %d", rl.pairs(), ws.puts, len(rl.tokens))
+	}
+	ctx, dir := context.Background(), a.run.dir
+	if err := dir.SetAccountRelay(ctx, rl.srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := dir.AccountRelay(ctx); err != nil || u != rl.srv.URL {
+		t.Fatalf("setting = %q, %v", u, err)
+	}
+	waitFor(t, func() bool { a.WantAll(); return relayLinked(a.Peers, b.ID()) && relayLinked(b.Peers, a.ID()) })
+	if err := dir.SetAccountRelay(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return a.run.rl.addr() == "" && b.run.rl.addr() == "" })
+}
+
+func TestRelayAddressMustBeEncrypted(t *testing.T) {
+	for _, ok := range []string{"https://relay.example.com", "wss://relay.example.com", "http://127.0.0.1:8080", "http://localhost:1", "http://[::1]:1"} {
+		if _, err := CheckRelayURL(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "relay.example.com", "http://relay.example.com", "ws://192.168.1.5", "http://localhost.evil.com", "ftp://x", "https://"} {
+		if _, err := CheckRelayURL(bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }
 

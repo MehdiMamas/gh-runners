@@ -81,12 +81,15 @@ update, pause) work on the other PC too.
   free port if that one is taken; the repo tells the others which), separate
   from the main host's 47322 so a main host can be one of them too. Each side only accepts the
   certificate fingerprint listed in the repo, so an unknown PC is refused.
-- **When they can't reach each other directly**, they meet through a small
-  relay server (`gh-runners-relay.vercel.app`). The same mutual TLS runs
-  inside that connection, so the relay passes on encrypted data it cannot
-  read. It does see that two PCs connect, and when. Set `GH_RUNNERS_RELAY_URL`
-  to the address of another relay, or to an empty value to use none.
-- **To always go direct,** install Tailscale on both PCs. On a plain local
+- **If they can't reach each other directly,** the tab says so. The easy fix is
+  Tailscale (next point). Or run [your own relay](../relay/README.md) and set
+  it once for all your PCs with `gh-runners relay https://relay.example.com`
+  (`gh-runners relay off` removes it). It is kept in `gh-runners-machines`.
+  The same mutual TLS runs inside, so the relay can't read what passes, but it
+  sees that two PCs connect and gets each PC's GitHub token to check whose
+  they are. gh-runners has no shared relay. `GH_RUNNERS_RELAY_URL` sets it for
+  one PC and wins; an empty value means none.
+- **To go direct,** install Tailscale on both PCs. On a plain local
   network, also set `"fleet_lan": true` (see [Listen addresses](#listen-addresses))
   and allow TCP port 47323 in the firewall.
 - **Control switch.** **Let my other PCs control this one** (config
@@ -144,7 +147,7 @@ By default the machines ports (the main host's 47322 and the account
 machines' 47323) listen on loopback and on this PC's Tailscale addresses
 only, never on the LAN, and the LAN addresses are not advertised. Set
 `"fleet_lan": true` in `config.json` to listen on every interface as before.
-PCs without Tailscale still reach each other through the relay. A PC that
+PCs without Tailscale need that, or [a relay of your own](../relay/README.md). A PC that
 joined a main host over the LAN, with no Tailscale, cannot reach a host that
 has `fleet_lan` unset: set `"fleet_lan": true` on that host. A change takes
 effect at the next daemon start (or the next time the main host is switched

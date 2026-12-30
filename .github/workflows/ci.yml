@@ -99,6 +99,16 @@ jobs:
         if: always()
         run: cat "$RUNNER_TEMP/gh-runners-home/daemon.log" || true
 
+  relay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm ci
+      - run: npm test
+
   release-build:
     runs-on: macos-latest
     steps:
