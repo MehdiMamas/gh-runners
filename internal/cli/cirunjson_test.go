@@ -14,7 +14,7 @@ func testReport(st localci.Status) localci.Report {
 	pr := github.PullRequest{Number: 42}
 	pr.Head.SHA = "abc123"
 	return localci.Report{PR: pr, Results: []localci.Result{
-		{Job: "mobile", Machine: "DESKTOP-MEHDI", Status: st, Reason: "step 3", Duration: 1500 * time.Millisecond, Log: "/logs/mobile.log"},
+		{Job: "mobile", Machine: "BUILD-PC", Status: st, Reason: "step 3", Duration: 1500 * time.Millisecond, Log: "/logs/mobile.log"},
 	}}
 }
 
@@ -31,7 +31,7 @@ func TestCIRunJSONShape(t *testing.T) {
 		t.Fatalf("header %v", got)
 	}
 	j := got["jobs"].([]any)[0].(map[string]any)
-	want := map[string]any{"name": "mobile", "machine": "DESKTOP-MEHDI", "status": "PASS", "reason": "step 3", "duration_ms": float64(1500), "log": "/logs/mobile.log"}
+	want := map[string]any{"name": "mobile", "machine": "BUILD-PC", "status": "PASS", "reason": "step 3", "duration_ms": float64(1500), "log": "/logs/mobile.log"}
 	if len(j) != len(want) {
 		t.Fatalf("keys %v", j)
 	}

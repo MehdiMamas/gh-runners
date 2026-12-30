@@ -9,12 +9,12 @@ import (
 
 var testMachines = []localci.Machine{
 	{Name: "mac", Host: true},
-	{ID: "m1", Name: "DESKTOP-MEHDI"},
+	{ID: "m1", Name: "BUILD-PC"},
 	{ID: "m2", Name: "laptop"},
 }
 
 func TestSelectCIMachineKeepsNamedDropsOthers(t *testing.T) {
-	for _, name := range []string{"DESKTOP-MEHDI", "desktop-mehdi", "m1"} {
+	for _, name := range []string{"BUILD-PC", "build-pc", "m1"} {
 		got, err := SelectCIMachine(testMachines, name)
 		if err != nil || len(got) != 1 || got[0].ID != "m1" {
 			t.Fatalf("%s: %v %v", name, got, err)

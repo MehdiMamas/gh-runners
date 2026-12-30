@@ -36,7 +36,7 @@ func MachineName(cfg store.Config) string {
 
 var labelUnsafe = regexp.MustCompile(`[^a-z0-9._-]+`)
 
-// MachineLabel is a label that targets this machine, e.g. "mehdis-macbook-pro".
+// MachineLabel is a label that targets this machine, e.g. "annas-macbook-pro".
 func MachineLabel(cfg store.Config) string {
 	return strings.Trim(labelUnsafe.ReplaceAllString(strings.ToLower(MachineName(cfg)), "-"), "-")
 }
