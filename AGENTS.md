@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## What it is
-gh-runners: one static Go binary that sets up and supervises self-hosted GitHub Actions runners on macOS, Linux and Windows, with a browser dashboard and a CLI (`gh-runners add|sync|on-demand|service ...`). Also works as a `gh` extension. See `README.md`.
+gh-runners: one static Go binary that sets up and supervises self-hosted GitHub Actions runners on macOS, Linux and Windows, with a browser dashboard and a CLI (`gh-runners add|sync|on-demand|service ...`). Also works as a `gh` extension. See `README.md`, `docs/` (user docs: `reference.md`, `machines.md`, `local-ci.md`) and `docs/what-we-tried.md` (goals, past decisions, open ideas: read it before a bigger change).
 
 ## Setup, build, test
 - Go version comes from `go.mod`. No other setup.
