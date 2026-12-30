@@ -24,7 +24,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/MehdiMamas/gh-runners/main/install.ps1 | iex
 ```
 
-**2. Open the dashboard and sign in to GitHub**
+**2. In a new terminal, open the dashboard and sign in to GitHub**
 
 ```sh
 gh-runners
@@ -49,7 +49,7 @@ It is one program with nothing else to install: no Docker, no Kubernetes, no ser
 - **By hand:** download the file for your machine from [Releases](https://github.com/MehdiMamas/gh-runners/releases/latest). It is not notarized by Apple, so on a Mac clear the quarantine flag once with `xattr -d com.apple.quarantine ./gh-runners-darwin-universal`, then `chmod +x` it.
 - **From source:** `go install github.com/MehdiMamas/gh-runners@latest`
 
-The install scripts check the SHA-256 checksum. They install to `~/.local/bin`, or `%LOCALAPPDATA%\Programs\gh-runners` on Windows. No admin rights needed.
+The install scripts check the SHA-256 checksum. They install to `~/.local/bin`, or `%LOCALAPPDATA%\Programs\gh-runners` on Windows, and add that folder to your PATH. No admin rights needed.
 </details>
 
 ## Why
@@ -106,12 +106,25 @@ New here? Read [What we tried](docs/what-we-tried.md), then pick a [good first i
 
 ## Uninstall
 
+macOS and Linux:
+
 ```sh
 gh-runners remove --all
 gh-runners service uninstall
 gh-runners shortcut uninstall
-rm -rf ~/.gh-runners   # and the program itself (and your runners folder, if you moved it)
+rm -rf ~/.gh-runners ~/.local/bin/gh-runners
 ```
+
+Windows (PowerShell):
+
+```powershell
+gh-runners remove --all
+gh-runners service uninstall
+gh-runners shortcut uninstall
+Remove-Item -Recurse -Force ~/.gh-runners, $env:LOCALAPPDATA\Programs\gh-runners
+```
+
+If you moved your runners folder, delete that too.
 
 ## License
 

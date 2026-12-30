@@ -1,0 +1,106 @@
+name: readme-install
+
+# Follows README.md like a new user on a clean machine: runs its own install
+# command, opens a new terminal, starts gh-runners and looks at the dashboard,
+# then runs its uninstall commands. It installs the latest release, so run it
+# by hand after one: gh workflow run readme-install.yml
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [README.md, install.sh, install.ps1, scripts/readme-commands.sh, .github/workflows/readme-install.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Terminals open a login shell on macOS and a plain one on Linux.
+          - { os: macos-latest, shell: zsh, flags: -lic }
+          - { os: macos-15-intel, shell: zsh, flags: -lic }
+          - { os: ubuntu-latest, shell: bash, flags: -ic }
+          - { os: ubuntu-24.04-arm, shell: bash, flags: -ic }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 1. install
+        env:
+          REPO_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A pull request tests its own install.sh.
+          scripts/readme-commands.sh sh 1 | sed "s|/main/|/$REPO_REF/|" > "$RUNNER_TEMP/install"
+          cat "$RUNNER_TEMP/install"
+          cat > "$RUNNER_TEMP/new-terminal" <<'END'
+          # Runs $1 with only what a new terminal has, not what this job added.
+          sh=/bin/${{ matrix.shell }}
+          exec env -i HOME="$HOME" USER="$USER" TERM=xterm SHELL=$sh PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+            XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" $sh ${{ matrix.flags }} "$1"
+          END
+          bash "$RUNNER_TEMP/new-terminal" "$(cat "$RUNNER_TEMP/install")"
+      - name: 2. open the dashboard, in a new terminal
+        run: |
+          bash "$RUNNER_TEMP/new-terminal" 'command -v gh-runners; gh-runners --version'
+          bash "$RUNNER_TEMP/new-terminal" "$(scripts/readme-commands.sh sh 2)"
+      - name: the dashboard answers and offers a sign-in
+        run: |
+          addr=$(jq -r .addr ~/.gh-runners/daemon.json)
+          key=$(tr -d '[:space:]' < ~/.gh-runners/ui-secret)
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://$addr/")" = 401
+          curl -s -L -c "$RUNNER_TEMP/jar" -o /dev/null -w '%{http_code}\n' "http://$addr/?k=$key" | grep -x 200
+          curl -s -b "$RUNNER_TEMP/jar" -H 'X-GHR: 1' "http://$addr/api/state" | jq .auth | tee "$RUNNER_TEMP/auth.json"
+          jq -e '.can_device and (.signed_in | not)' "$RUNNER_TEMP/auth.json"
+          ls ~/.gh-runners
+      - name: uninstall
+        run: |
+          scripts/readme-commands.sh sh 3 > "$RUNNER_TEMP/uninstall"; cat "$RUNNER_TEMP/uninstall"
+          bash "$RUNNER_TEMP/new-terminal" "$(cat "$RUNNER_TEMP/uninstall")"
+          sleep 3
+          test ! -e ~/.gh-runners
+          test ! -e ~/.local/bin/gh-runners
+          ! pgrep -fl 'gh-runners daemon'
+      - name: daemon log
+        if: failure()
+        run: cat ~/.gh-runners/daemon.log || true
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell # what Windows opens, not the newer pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 1. install
+        env:
+          REPO_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $cmd = (bash scripts/readme-commands.sh powershell 1) -replace '/main/', "/$env:REPO_REF/"
+          $cmd
+          Invoke-Expression ($cmd -join "`n")
+      - name: 2. open the dashboard, in a new terminal
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          (Get-Command gh-runners).Source
+          Invoke-Expression ((bash scripts/readme-commands.sh sh 2) -join "`n")
+          if ($LASTEXITCODE) { throw "gh-runners exited with $LASTEXITCODE" }
+      - name: the dashboard answers and offers a sign-in
+        run: |
+          $addr = (Get-Content ~/.gh-runners/daemon.json | ConvertFrom-Json).addr
+          $key = (Get-Content -Raw ~/.gh-runners/ui-secret).Trim()
+          $r = Invoke-WebRequest -UseBasicParsing "http://$addr/?k=$key" -SessionVariable s
+          if ($r.StatusCode -ne 200) { throw $r.StatusCode }
+          $a = (Invoke-RestMethod "http://$addr/api/state" -WebSession $s -Headers @{ 'X-GHR' = '1' }).auth
+          $a | ConvertTo-Json -Compress
+          if (-not $a.can_device -or $a.signed_in) { throw 'no sign-in offered' }
+      - name: uninstall
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          $ErrorActionPreference = 'Stop'
+          Invoke-Expression ((bash scripts/readme-commands.sh powershell 2) -join "`n")
+          Start-Sleep 3
+          if (Test-Path ~/.gh-runners) { throw 'state folder is still there' }
+          if (Get-Process gh-runners -ErrorAction SilentlyContinue) { throw 'still running' }
