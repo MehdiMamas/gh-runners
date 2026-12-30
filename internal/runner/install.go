@@ -156,23 +156,30 @@ func Extract(archive, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if strings.HasSuffix(archive, ".zip") {
-		return extractZip(archive, dir)
+	// All writes go through root, so not even a chain of symlinks in the
+	// archive can lead an entry out of dir.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
 	}
-	return extractTarGz(archive, dir)
+	defer root.Close()
+	if strings.HasSuffix(archive, ".zip") {
+		return extractZip(archive, root)
+	}
+	return extractTarGz(archive, root)
 }
 
-// safeJoin rejects archive entries that would land outside dir.
-func safeJoin(dir, name string) (string, error) {
-	p := filepath.Join(dir, name)
-	rel, err := filepath.Rel(dir, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+// localName cleans the name of an archive entry and rejects one that would
+// land outside the target directory.
+func localName(name string) (string, error) {
+	p := filepath.Clean(filepath.FromSlash(name))
+	if !filepath.IsLocal(p) {
 		return "", fmt.Errorf("archive entry %q escapes the target directory", name)
 	}
 	return p, nil
 }
 
-func extractTarGz(archive, dir string) error {
+func extractTarGz(archive string, root *os.Root) error {
 	f, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -191,50 +198,50 @@ func extractTarGz(archive, dir string) error {
 		if err != nil {
 			return err
 		}
-		p, err := safeJoin(dir, h.Name)
+		p, err := localName(h.Name)
 		if err != nil {
 			return err
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(p, 0o755); err != nil {
+			if err := root.MkdirAll(p, 0o755); err != nil {
 				return err
 			}
 		case tar.TypeReg:
-			if err := writeFile(p, tr, os.FileMode(h.Mode)&0o777|0o600); err != nil {
+			if err := writeFile(root, p, tr, os.FileMode(h.Mode)&0o777|0o600); err != nil {
 				return err
 			}
 		case tar.TypeSymlink:
 			if filepath.IsAbs(h.Linkname) || strings.HasPrefix(h.Linkname, "/") || strings.HasPrefix(h.Linkname, `\`) || filepath.VolumeName(h.Linkname) != "" {
 				return fmt.Errorf("archive symlink %q is absolute", h.Name)
 			}
-			if _, err := safeJoin(dir, filepath.Join(filepath.Dir(h.Name), h.Linkname)); err != nil {
+			if _, err := localName(filepath.Join(filepath.Dir(h.Name), h.Linkname)); err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			if err := root.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				return err
 			}
-			os.Remove(p)
-			if err := os.Symlink(h.Linkname, p); err != nil {
+			root.Remove(p)
+			if err := root.Symlink(h.Linkname, p); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-func extractZip(archive, dir string) error {
+func extractZip(archive string, root *os.Root) error {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
 	for _, zf := range zr.File {
-		p, err := safeJoin(dir, zf.Name)
+		p, err := localName(zf.Name)
 		if err != nil {
 			return err
 		}
 		if zf.FileInfo().IsDir() {
-			if err := os.MkdirAll(p, 0o755); err != nil {
+			if err := root.MkdirAll(p, 0o755); err != nil {
 				return err
 			}
 			continue
@@ -243,7 +250,7 @@ func extractZip(archive, dir string) error {
 		if err != nil {
 			return err
 		}
-		err = writeFile(p, rc, zf.Mode()&0o777|0o600)
+		err = writeFile(root, p, rc, zf.Mode()&0o777|0o600)
 		rc.Close()
 		if err != nil {
 			return err
@@ -252,11 +259,11 @@ func extractZip(archive, dir string) error {
 	return nil
 }
 
-func writeFile(p string, r io.Reader, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+func writeFile(root *os.Root, p string, r io.Reader, mode os.FileMode) error {
+	if err := root.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+	f, err := root.OpenFile(p, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
