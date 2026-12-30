@@ -54,7 +54,9 @@ func makeLinkTarball(t *testing.T, entries []tarEntry) string {
 
 func noSymlinks(t *testing.T) {
 	old := symlink
-	symlink = func(string, string) error { return errors.New("A required privilege is not held by the client") }
+	symlink = func(*os.Root, string, string) error {
+		return errors.New("A required privilege is not held by the client")
+	}
 	t.Cleanup(func() { symlink = old })
 }
 
@@ -133,5 +135,27 @@ func TestExtractStillRefusesEscapingPaths(t *testing.T) {
 	tb := makeLinkTarball(t, []tarEntry{{name: "../../evil.txt", body: "x"}})
 	if _, err := Extract(tb, filepath.Join(t.TempDir(), "ws")); err == nil {
 		t.Fatal("want an error for a path that escapes")
+	}
+}
+
+// A symlink that points out of the workspace may exist, as in any checkout,
+// but no later entry may be written through it.
+func TestExtractNeverWritesThroughEscapingLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need a privilege on Windows")
+	}
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, link := range map[string]string{"relative": "../outside", "absolute": outside} {
+		tb := makeLinkTarball(t, []tarEntry{{name: "out", link: link}, {name: "out/evil.txt", body: "x"}})
+		if _, err := Extract(tb, filepath.Join(dir, "ws-"+name)); err == nil {
+			t.Errorf("%s: want an error for a write through the link", name)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "evil.txt")); err == nil {
+			t.Fatalf("%s: wrote outside the workspace", name)
+		}
 	}
 }

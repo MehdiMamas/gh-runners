@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -105,5 +106,26 @@ func TestPlatform(t *testing.T) {
 	osName, arch, err := Platform()
 	if err != nil || osName == "" || arch == "" {
 		t.Fatalf("Platform() = %q %q %v", osName, arch, err)
+	}
+}
+
+// Each link looks harmless by name, but together they lead out of the target.
+func TestExtractTarGzRefusesLinkChain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need a privilege on Windows")
+	}
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "chain.tar.gz")
+	writeTarGz(t, bad,
+		tar.Header{Name: "sub/", Typeflag: tar.TypeDir, Mode: 0o755},
+		tar.Header{Name: "sub/up", Typeflag: tar.TypeSymlink, Linkname: ".."},
+		tar.Header{Name: "out", Typeflag: tar.TypeSymlink, Linkname: "sub/up/.."},
+		tar.Header{Name: "out/evil.sh", Typeflag: tar.TypeReg, Mode: 0o644},
+	)
+	if err := Extract(bad, filepath.Join(dir, "target")); err == nil {
+		t.Error("link chain not rejected")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "evil.sh")); err == nil {
+		t.Fatal("link chain wrote outside the target")
 	}
 }

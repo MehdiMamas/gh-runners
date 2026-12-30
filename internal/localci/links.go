@@ -9,8 +9,9 @@ import (
 	"strings"
 )
 
-// symlink is os.Symlink; tests swap it to act like a PC that refuses links.
-var symlink = os.Symlink
+// symlink creates a link inside root; tests swap it to act like a PC that
+// refuses links.
+var symlink = (*os.Root).Symlink
 
 // pendingLink is a tarball symlink the OS refused to create.
 type pendingLink struct{ target, linkname string }

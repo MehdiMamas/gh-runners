@@ -182,6 +182,13 @@ func Extract(tarball, dest string) ([]string, error) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return nil, err
 	}
+	// All writes go through root, so a symlink from the tarball that points
+	// out of dest can't lead a later entry out with it.
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	var links []pendingLink
 	for {
 		h, err := tr.Next()
@@ -198,19 +205,19 @@ func Extract(tarball, dest string) ([]string, error) {
 		if rel == "" {
 			continue
 		}
-		target := filepath.Join(dest, filepath.FromSlash(rel))
-		if target != dest && !strings.HasPrefix(target, dest+string(filepath.Separator)) {
+		name := filepath.Clean(filepath.FromSlash(rel))
+		if !filepath.IsLocal(name) {
 			return nil, fmt.Errorf("tarball path escapes the workspace: %s", h.Name)
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			err = os.MkdirAll(target, 0o755)
+			err = root.MkdirAll(name, 0o755)
 		case tar.TypeReg:
-			if err = os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err = root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 				return nil, err
 			}
 			var w *os.File
-			if w, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(h.Mode)&0o777|0o200); err != nil {
+			if w, err = root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(h.Mode)&0o777|0o200); err != nil {
 				return nil, err
 			}
 			_, err = io.Copy(w, tr)
@@ -218,9 +225,9 @@ func Extract(tarball, dest string) ([]string, error) {
 				err = cerr
 			}
 		case tar.TypeSymlink:
-			if err = os.MkdirAll(filepath.Dir(target), 0o755); err == nil {
-				if err = symlink(h.Linkname, target); err != nil {
-					links = append(links, pendingLink{target, h.Linkname})
+			if err = root.MkdirAll(filepath.Dir(name), 0o755); err == nil {
+				if err = symlink(root, h.Linkname, name); err != nil {
+					links = append(links, pendingLink{filepath.Join(dest, name), h.Linkname})
 					err = nil
 				}
 			}
