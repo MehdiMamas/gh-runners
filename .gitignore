@@ -7,3 +7,4 @@ graphify-out/
 *.test
 *.out
 /scripts/ui-test/node_modules/
+/relay/node_modules/

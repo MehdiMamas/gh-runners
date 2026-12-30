@@ -1,0 +1,15 @@
+{
+  "name": "gh-runners-relay",
+  "private": true,
+  "description": "Pairs two gh-runners PCs of one GitHub account that cannot reach each other directly",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

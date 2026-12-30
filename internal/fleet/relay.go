@@ -9,8 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,19 +23,7 @@ import (
 // account's machines repository; the target polls its own file and connects
 // to the relay too. The relay pairs the two WebSockets and passes bytes on;
 // the mutual TLS of the direct link runs inside, so it never sees plaintext.
-
-// DefaultRelayURL is the deployed relay. GH_RUNNERS_RELAY_URL overrides it,
-// and an empty value turns the relay off.
-const DefaultRelayURL = "https://gh-runners-relay.vercel.app"
-
-// RelayURLFromEnv is the relay to use: GH_RUNNERS_RELAY_URL when set (an
-// empty value means no relay), else DefaultRelayURL.
-func RelayURLFromEnv() string {
-	if v, ok := os.LookupEnv("GH_RUNNERS_RELAY_URL"); ok {
-		return strings.TrimSpace(v)
-	}
-	return DefaultRelayURL
-}
+// relayurl.go says which relay that is; by default there is none.
 
 // Defaults of the relay timings.
 const (
@@ -49,7 +35,7 @@ const (
 )
 
 // relayTimes are the timings of one Peers; zero means the defaults.
-type relayTimes struct{ poll, want, idle, wait time.Duration }
+type relayTimes struct{ poll, want, idle, wait, account time.Duration }
 
 func orDefault(d, def time.Duration) time.Duration {
 	if d > 0 {
@@ -78,17 +64,14 @@ func isRelayConn(nc net.Conn) bool {
 // relayDial connects to the relay as role ("dial" or "accept") for the pair
 // self/peer and returns once the relay says the other side is there.
 func relayDial(ctx context.Context, base, token, role, self, peer string) (net.Conn, error) {
-	u, err := url.Parse(base)
+	u, err := CheckRelayURL(base)
 	if err != nil {
-		return nil, fmt.Errorf("relay address: %w", err)
+		return nil, err
 	}
-	switch u.Scheme {
-	case "https", "wss":
+	if u.Scheme == "https" || u.Scheme == "wss" {
 		u.Scheme = "wss"
-	case "http", "ws":
+	} else {
 		u.Scheme = "ws"
-	default:
-		return nil, fmt.Errorf("relay address %q is not a web address", base)
 	}
 	u.Path = "/api/link"
 	u.RawQuery = url.Values{"role": {role}, "self": {self}, "peer": {peer}}.Encode()
@@ -209,11 +192,16 @@ func (g ghWants) Put(ctx context.Context, target, dialer string, until time.Time
 
 // relayState is what one running Peers keeps for the relay.
 type relayState struct {
-	url   string
 	store wantsStore
 	t     relayTimes
+	// account reads the account's setting; nil when the relay is fixed.
+	// Only wantsLoop uses it, urlAt and urlErr.
+	account func(context.Context) (string, error)
+	urlAt   time.Time // when it was last read
+	urlErr  string    // the last failure logged
 
 	mu        sync.Mutex
+	url       string               // the relay in use; "" means none
 	wantUntil map[string]time.Time // links this machine wants
 	wrote     map[string]time.Time // when it last wrote a wake entry for them
 	seen      map[string]time.Time // live wake entries other machines wrote for this one
@@ -221,13 +209,16 @@ type relayState struct {
 }
 
 func newRelayState(p *Peers, dir *Directory) *relayState {
-	if p.RelayURL == "" {
+	if p.RelayURL == "" && !p.RelayAccount {
 		return nil
 	}
 	s := &relayState{url: p.RelayURL, store: p.wants, t: p.relayT,
 		wantUntil: map[string]time.Time{}, wrote: map[string]time.Time{}, seen: map[string]time.Time{}, busy: map[string]bool{}}
 	if s.store == nil {
 		s.store = ghWants{dir}
+	}
+	if p.RelayAccount {
+		s.url, s.account = "", dir.AccountRelay
 	}
 	return s
 }
@@ -305,7 +296,7 @@ func (p *Peers) WantAll() {
 // link is wanted and waits for it. It returns nil when the relay is off, the
 // machine is unknown, or no link came in time.
 func (r *peerRun) awaitRelay(ctx context.Context, id string) *link {
-	if r.rl == nil {
+	if r.rl == nil || r.rl.addr() == "" {
 		return nil
 	}
 	r.mu.Lock()
@@ -355,7 +346,7 @@ func (r *peerRun) connect(ctx context.Context, e Entry) (*conn, error) {
 			return c, nil
 		}
 	}
-	if r.rl == nil || !r.rl.wanted(e.ID) {
+	if r.rl == nil || r.rl.addr() == "" || !r.rl.wanted(e.ID) {
 		return nil, err
 	}
 	c, rerr := r.relayConnect(ctx, e)
@@ -396,7 +387,7 @@ func (r *peerRun) relayConnect(ctx context.Context, e Entry) (*conn, error) {
 		s.wrote[e.ID] = time.Now()
 		s.mu.Unlock()
 	}
-	nc, err := relayDial(ctx, s.url, tok, "dial", r.selfID, e.ID)
+	nc, err := relayDial(ctx, s.addr(), tok, "dial", r.selfID, e.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -419,8 +410,11 @@ func (r *peerRun) wantsLoop(ctx context.Context) {
 	t := time.NewTicker(orDefault(s.t.poll, relayPollEvery))
 	defer t.Stop()
 	for {
-		r.pollWants(ctx)
-		r.refreshWakes(ctx)
+		r.refreshRelay(ctx)
+		if s.addr() != "" {
+			r.pollWants(ctx)
+			r.refreshWakes(ctx)
+		}
 		r.closeIdle()
 		select {
 		case <-ctx.Done():
@@ -467,7 +461,7 @@ func (r *peerRun) relayAccept(ctx context.Context, e Entry) {
 	tok, err := r.relayToken()
 	if err == nil {
 		var nc net.Conn
-		if nc, err = relayDial(ctx, r.rl.url, tok, "accept", r.selfID, e.ID); err == nil {
+		if nc, err = relayDial(ctx, r.rl.addr(), tok, "accept", r.selfID, e.ID); err == nil {
 			r.incoming(ctx, tls.Server(nc, r.serverConfig()))
 			return
 		}
