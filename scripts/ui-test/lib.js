@@ -45,7 +45,7 @@ async function open(url, out, prefix, width) {
       }
       throw new Error('timed out waiting for ' + what);
     },
-    async tab(name) { await page.click(`#tabs button[data-tab="${name}"]`); await sleep(800); },
+    async tab(name) { await page.evaluate((n) => { location.hash = '#/' + n; }, name); await sleep(800); },
     // button returns the button with exactly this text inside the first
     // element matching scope (a selector or an element handle), or null.
     async button(scope, text) {

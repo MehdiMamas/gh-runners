@@ -123,15 +123,13 @@ function renderMachine() {
     h('h3', {}, 'On-demand runners right now'),
     st.on_demand_runners.map((p) => h('div', { class: 'row' }, pill(p.state), h('span', { class: 'mono small' }, p.id), h('span', { class: 'muted small' }, 'since ' + ago(p.since))))) : null;
   mount(el,
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Runners on ' + st.hostname),
-      h('span', { class: 'muted small' }, 'Folder: ', h('code', {}, st.runners_dir))),
     memberNotice(),
     foundBanner(),
     nothingRunning(st.runners),
     st.runners.some((r) => r.disabled) && !st.paused ? h('div', { class: 'row', 'data-gap': '1' }, startSetButtons(null, st.last_session, true)) : null,
     h('p', { class: 'muted' }, 'Target any runner of this computer from a workflow with ', h('code', {}, 'runs-on: [self-hosted, ' + st.machine_labels[3 + (st.config.labels || []).length] + ']'), ' or by its OS: ', h('code', {}, 'runs-on: [self-hosted, ' + osName(st.os) + ']'), '.'),
     od,
-    ciLiveCard(st),
+    h('p', { class: 'muted small' }, 'Folder: ', h('code', {}, st.runners_dir)),
     cards.length ? h('div', { class: 'grid' }, cards) : h('div', { class: 'card empty' },
       h('h2', {}, 'No runners on this computer yet'),
       h('p', {}, 'Go to Repositories and click "Add runner" next to a repository, or turn on on-demand runners under Automation.'),
@@ -151,12 +149,10 @@ async function loadFleet() {
   if (S.tab === 'machines') loadMachineGh();
 }
 
-// syncMachinesTab shows the Machines tab only on a main host.
+// syncMachinesTab shows how many other machines there are next to Machines.
 function syncMachinesTab() {
-  const on = !!(S.fleet && (S.fleet.main_host || S.fleet.can_manage || S.fleet.account));
-  document.querySelector('#tabs button[data-tab="machines"]').classList.toggle('hidden', !on);
-  $('count-machines').textContent = on && S.fleet.machines.length ? String(S.fleet.machines.length) : '';
-  if (!on && S.tab === 'machines') selectTab('machine');
+  const n = S.fleet && S.fleet.machines ? S.fleet.machines.length : 0;
+  $('count-machines').textContent = n ? String(n + 1) : '';
 }
 
 // loadMachineGh asks each online machine which of its runners GitHub sees
@@ -200,9 +196,9 @@ function renderMachines() {
   const f = S.fleet;
   if (!st || !f) return;
   const members = f.machines || [];
-  if (!f.main_host && !f.account) {
+  if (!f.main_host && !f.account && f.can_manage) {
     // A member the main host lets manage the fleet: the host is in the list.
-    mount(el, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Machines')), members.map(machineCard));
+    mount(el, memberNotice(), members.map(machineCard));
     return;
   }
   const mine = h('div', { class: 'card' },
@@ -221,10 +217,10 @@ function renderMachines() {
       h('p', { class: 'muted small' }, 'PCs signed in to the same GitHub account can start, stop and change the runners here. They can do nothing else: no sign-in, settings or files. Off, and they only see this computer.')) : null,
     (st.ci_active || []).length ? [h('h3', {}, 'Local CI running now'), h('div', { class: 'mrunners' }, ciActiveRows(st.ci_active))] : null);
   mount(el,
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Machines'),
-      f.main_host ? h('button', { class: 'btn primary', onclick: addMachine }, 'Add a machine') : null),
+    memberNotice(),
+    f.main_host && members.length ? h('div', { class: 'toolbar' }, h('div', { class: 'grow' }), h('button', { class: 'btn primary', onclick: addMachine }, 'Add a machine')) : null,
     (f.account_error || f.account_note) ? h('div', { class: f.account_error ? 'notice bad' : 'notice' }, h('div', { class: 'grow' }, f.account_error ? 'Cannot reach your other PCs: ' + f.account_error + '.' : f.account_note)) : null,
-    (f.listening || (f.account && !f.main_host)) ? null : h('div', { class: 'notice bad' }, h('div', { class: 'grow' }, 'Not listening for machines' + (f.error ? ': ' + f.error : '') + '.'), h('button', { class: 'btn', onclick: () => selectTab('settings') }, 'Open settings')),
+    (f.listening || !f.main_host) ? null : h('div', { class: 'notice bad' }, h('div', { class: 'grow' }, 'Not listening for machines' + (f.error ? ': ' + f.error : '') + '.'), h('button', { class: 'btn', onclick: () => selectTab('settings') }, 'Open settings')),
     mine,
     members.length ? members.map(machineCard) : h('div', { class: 'card empty' },
       h('h2', {}, 'No other machines yet'),

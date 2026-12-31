@@ -14,15 +14,19 @@ starts the background service if it isn't running and opens
 your app menu (Linux) that does the same; `gh-runners shortcut install|uninstall`
 manages it.
 
-| Tab | What you do there |
+| Page | What you do there |
 | --- | --- |
 | Repositories | Every repo you can reach, filter by owner and name, **Add runner** on one or tick several and add them all. Each repo shows the runners GitHub already has for it (from any machine) and their labels, and under it one row per runner on this machine with its labels, **Stop**/**Start**, **Restart**, **Logs**, **Edit labels** and **Remove**. Public repos ask first. |
-| This machine | Each runner here: state on this computer and on GitHub, labels (**Edit labels**), a `runs-on:` line to copy, **Stop**, **Start**, **Restart**, **Logs**, **Remove**. Installed a tool (Swift, an SDK) after a runner started? **Restart** it: on Windows every runner start reads PATH and the other variables afresh from the registry, so jobs see the new tool. Windows runners also get what a GitHub-hosted Windows image has: Git's `bash`, `gh` and `node` (when installed) on PATH, and PowerShell step scripts allowed to run. |
-| Automation | A runner for every repo that matches your rules (with preview), or on-demand runners. |
+| Machines | This computer and your other ones (see [Machines](machines.md)): online or not, version, OS and runners, with the same actions as here. **Manage runners** opens the runners of this computer: each runner: state on this computer and on GitHub, labels (**Edit labels**), a `runs-on:` line to copy, **Stop**, **Start**, **Restart**, **Logs**, **Remove**. Installed a tool (Swift, an SDK) after a runner started? **Restart** it: on Windows every runner start reads PATH and the other variables afresh from the registry, so jobs see the new tool. Windows runners also get what a GitHub-hosted Windows image has: Git's `bash`, `gh` and `node` (when installed) on PATH, and PowerShell step scripts allowed to run. |
+| Local CI | Test a pull request on your own computers (see [Local CI](local-ci.md)): what runs now, the repositories it watches, the last runs. |
 | Activity | What the dashboard did, with the output of each step, and the service log. |
-| Machines | Only on the main host (see [Machines](machines.md)): this PC and every PC that joined it, online or not, busy, version, OS and runners, with the same actions as here. |
+| Automation | A runner for every repo that matches your rules (with preview), or on-demand runners. |
 | Settings | GitHub account (sign in, switch, sign out), the **runners folder** (pick any folder or disk; existing runners are moved there), runner name and labels, start at login, **Main host**. |
-| Health | The same checks as `gh-runners doctor`. |
+| Diagnostics | The same checks as `gh-runners doctor`. |
+
+On a phone or a narrow window the pages move to a bar at the bottom, with
+Automation, Settings and Diagnostics under **More**. The button at the top right
+switches between the system, light and dark theme.
 
 **Labels.** Before adding a runner the dashboard asks which labels it gets. It
 reads the repo's workflows, lists the label sets their `runs-on:` lines ask for

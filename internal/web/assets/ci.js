@@ -19,9 +19,10 @@ function ciStatusPill(st) {
   return h('span', { class: 'pill plain ' + cls }, text);
 }
 
-function ciJobLog(run, job) {
+// back opens what was open before: closing a log or a run returns to it.
+function ciJobLog(run, job, back = () => ciDialog(run.repo)) {
   const pre = h('pre', { class: 'log' }, 'Loading ...');
-  openDialog({ title: `Log of ${job}, ${run.repo} #${run.pr}`, body: pre, wide: true, onclose: () => ciDialog(run.repo) });
+  openDialog({ title: `Log of ${job}, ${run.repo} #${run.pr}`, body: pre, wide: true, onclose: back });
   api('GET', `/api/ci/runs/${encodeURIComponent(run.id)}/logs/${encodeURIComponent(job)}?lines=500`)
     .then((d) => { pre.textContent = d.text; pre.scrollTop = pre.scrollHeight; })
     .catch((e) => { pre.textContent = e.message; });
@@ -54,14 +55,14 @@ function ciEventList(events) {
 }
 
 // ciRunDetails opens a run's outcome, jobs and event feed.
-function ciRunDetails(run) {
+function ciRunDetails(run, back = () => ciDialog(run.repo)) {
   const feed = h('div', {}, h('p', { class: 'muted small' }, 'Loading ...'));
   const jobs = (run.results || []).map((x) => h('tr', {},
     h('td', {}, x.Job), h('td', {}, x.Machine || '-'),
     h('td', {}, ciStatusPill(x.Status), x.Reason && x.Status !== 'PASS' ? h('span', { class: 'muted small' }, ' ' + x.Reason) : null),
-    h('td', {}, x.Log ? h('button', { class: 'linkbtn small', onclick: () => ciJobLog(run, x.Job) }, 'Log') : null)));
+    h('td', {}, x.Log ? h('button', { class: 'linkbtn small', onclick: () => ciJobLog(run, x.Job, () => ciRunDetails(run, back)) }, 'Log') : null)));
   openDialog({
-    title: `${run.repo} #${run.pr}${run.sha ? ' · ' + run.sha.slice(0, 7) : ''}`, wide: true, onclose: () => ciDialog(run.repo),
+    title: `${run.repo} #${run.pr}${run.sha ? ' · ' + run.sha.slice(0, 7) : ''}`, wide: true, onclose: back,
     body: h('div', {}, ciOutcome(run),
       jobs.length ? h('table', { class: 'ci-table' }, h('thead', {}, h('tr', {}, ['Job', 'Machine', 'Result', ''].map((t) => h('th', {}, t)))), h('tbody', {}, jobs)) : null,
       h('h3', { class: 'ci-h' }, 'What happened'), feed),
@@ -214,7 +215,6 @@ function nothingRunning(runners) {
   return h('p', { class: 'muted', 'data-nothing-running': '1' }, 'Nothing is running. gh-runners starts with every runner stopped.');
 }
 
-// ---------- this machine ----------
 // ciActiveRows lists Local CI jobs running right now, like a busy runner.
 function ciActiveRows(jobs) {
   return (jobs || []).map((a) => h('div', { class: 'mrunner' },
@@ -229,17 +229,60 @@ function ciTaskCall(method, id, suffix) {
   return guard(async () => { await api(method, '/api/ci/tasks/' + id + suffix); await refreshState(); });
 }
 
-// ciLiveCard is the Local CI part of This machine: queued and running runs,
+// ciLiveCard is the top of the Local CI page: queued and running runs,
 // and each job that runs now on this computer or another machine for it.
 function ciLiveCard(st) {
   const tasks = st.ci_tasks || [];
   const jobs = st.ci_active || [];
   return h('div', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h3', {}, 'Local CI'),
+    h('div', { class: 'card-head' }, h('h2', {}, 'Running now'),
       jobs.length ? h('span', { class: 'pill info' }, jobs.length + (jobs.length === 1 ? ' job running' : ' jobs running')) : h('span', { class: 'pill plain' }, 'Idle')),
     tasks.map((t) => h('div', { class: 'row' }, pill(t.state), h('span', {}, t.title),
       t.state === 'queued' ? h('button', { class: 'btn small', onclick: () => ciTaskCall('POST', t.id, '/next') }, 'Run next') : null,
       h('button', { class: 'btn small', onclick: () => ciTaskCall('DELETE', t.id, '') }, 'Cancel'))),
     jobs.length ? h('div', { class: 'mrunners' }, ciActiveRows(jobs))
-      : h('p', { class: 'muted small' }, tasks.length ? 'Getting the jobs ready ...' : 'No Local CI job is running. Runs started from Repositories, the watch or "gh-runners ci run" show up here while they run.'));
+      : h('p', { class: 'muted small' }, tasks.length ? 'Getting the jobs ready ...' : 'No Local CI job is running. Runs started here, the watch or "gh-runners ci run" show up here while they run.'));
+}
+
+// renderCI is the Local CI page: what runs now, one form to test a pull
+// request of any repository, the repositories it watches and the last runs.
+function renderCI() {
+  const el = $('tab-ci');
+  const st = S.state;
+  if (!st) return;
+  const watched = ((S.ci && S.ci.repos) || []).filter((r) => r.watch);
+  const names = ((S.repos && S.repos.repos) || []).filter((r) => !r.archived).map((r) => r.full_name);
+  const pick = h('select', { 'aria-label': 'Repository', disabled: !names.length, onchange: (e) => { S.ciPick = e.target.value; } },
+    names.map((n) => h('option', { value: n, selected: n === S.ciPick }, n)));
+  if (!S.repos && !S.reposLoading && !S.reposErr) loadRepos(false).then(() => redraw('ci'));
+  const start = h('div', { class: 'card' },
+    h('h2', {}, 'Test a pull request'),
+    h('p', { class: 'muted' }, 'Runs the repository\'s ci.yml on your computers. Dry run is on to start with: it posts and merges nothing.'),
+    !st.auth.signed_in ? h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: signIn }, 'Sign in to GitHub'))
+      : S.reposErr ? h('p', { class: 'err' }, S.reposErr)
+        : h('div', { class: 'row' }, pick, h('button', { class: 'btn primary', disabled: !names.length, onclick: () => ciDialog(pick.value) }, names.length ? 'Choose' : 'Loading ...')));
+  const watching = h('div', { class: 'card' },
+    h('h2', {}, 'Runs on its own'),
+    watched.length ? h('div', { class: 'mrunners' }, watched.map((r) => h('div', { class: 'mrunner' },
+      h('div', { class: 'who' }, h('div', { class: 'name' }, r.repo),
+        h('div', { class: 'muted small' }, [r.post ? 'Posts results' : 'Keeps results here', r.merge ? 'merges when green' : ''].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn small', onclick: () => ciDialog(r.repo) }, 'Open'))))
+      : h('p', { class: 'muted' }, 'No repository yet. Pick one above and turn on "Run pull requests automatically".'));
+  const runs = ((S.ci && S.ci.runs) || []).slice(0, 20);
+  const recent = h('div', { class: 'card' },
+    h('h2', {}, 'Recent runs'),
+    runs.length ? h('div', { class: 'mrunners' }, runs.map((r) => h('div', { class: 'mrunner' },
+      h('div', { class: 'who' }, h('div', { class: 'name' }, r.repo + ' #' + r.pr, r.title ? h('span', { class: 'muted small' }, ' · ' + r.title) : null),
+        h('div', { class: 'muted small' }, [r.sha ? r.sha.slice(0, 7) : '', r.dry_run ? 'dry run' : '', r.auto ? 'automatic' : '', ago(r.ended || r.started)].filter(Boolean).join(' · '))),
+      ciRunPill(r),
+      h('button', { class: 'btn small', onclick: () => ciRunDetails(r, null) }, 'Details'))))
+      : h('p', { class: 'muted' }, S.ci ? 'No runs yet.' : 'Loading ...'));
+  mount(el, ciLiveCard(st), start, watching, recent);
+}
+
+// ciRunPill sums a run up: what failed wins over what could not run.
+function ciRunPill(r) {
+  const got = (r.results || []).map((x) => x.Status);
+  if (!got.length) return h('span', { class: 'pill ' + (r.error ? 'bad' : '') }, r.error ? 'Did not run' : 'Nothing ran');
+  return ciStatusPill(['FAIL', 'BLOCKED', 'UNSUPPORTED', 'PASS', 'SKIPPED'].find((s) => got.includes(s)) || got[0]);
 }
