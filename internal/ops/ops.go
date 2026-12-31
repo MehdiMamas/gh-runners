@@ -123,7 +123,7 @@ func Add(ctx context.Context, c *github.Client, scope github.Scope, o AddOptions
 		return store.Runner{}, err
 	}
 	base := store.IDFor(kind, scope.Owner, scope.Repo)
-	fresh := false // the folder was claimed for this runner: delete it if Add fails
+	fresh := false     // the folder is new, made for this runner: delete it if Add fails
 	noReplace := false // registering must not take over a name that is not this copy's
 	if o.Another && len(local) > 0 {
 		if r.ID, r.Name, err = claimAnother(ctx, c, scope, base, o, r.Name, local, log); err != nil {
@@ -146,6 +146,10 @@ func Add(ctx context.Context, c *github.Client, scope github.Scope, o AddOptions
 				return store.Runner{}, err
 			}
 			noReplace = !o.Force
+			// Leftovers of a failed first add would pass for this copy's
+			// own runner on the next try, which then replaces the other's.
+			_, statErr := os.Stat(r.Dir())
+			fresh = errors.Is(statErr, os.ErrNotExist)
 		}
 		if ok {
 			r.ID = existing.ID
