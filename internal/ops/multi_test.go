@@ -138,6 +138,39 @@ func TestClaimAnotherNames(t *testing.T) {
 	}
 }
 
+func TestFirstName(t *testing.T) {
+	scope := github.Scope{Owner: "o", Repo: "r"}
+	ctx := context.Background()
+	// box and box-2 are registered on GitHub by another copy of gh-runners
+	// on the same PC; this copy has no runner for o/r yet.
+	c := fakeRunners(t, "box", "box-2")
+
+	if name, err := firstName(ctx, c, scope, AddOptions{}, "box", io.Discard); err != nil || name != "box-3" {
+		t.Errorf("automatic name = %q, %v; want box-3", name, err)
+	}
+	if name, err := firstName(ctx, c, scope, AddOptions{}, "other", io.Discard); err != nil || name != "other" {
+		t.Errorf("free automatic name = %q, %v; want other", name, err)
+	}
+	if _, err := firstName(ctx, c, scope, AddOptions{Name: "BOX"}, "BOX", io.Discard); err == nil || !strings.Contains(err.Error(), "already registered to o/r") {
+		t.Errorf("picked taken name: %v", err)
+	}
+	if name, err := firstName(ctx, c, scope, AddOptions{Name: "light"}, "light", io.Discard); err != nil || name != "light" {
+		t.Errorf("picked free name = %q, %v; want light", name, err)
+	}
+	// Force is the deliberate takeover, as re-adding this copy's own
+	// runner is.
+	if name, err := firstName(ctx, c, scope, AddOptions{Name: "box", Force: true}, "box", io.Discard); err != nil || name != "box" {
+		t.Errorf("forced name = %q, %v; want box", name, err)
+	}
+	// GitHub cannot be listed: the name stands, and Add's NoReplace keeps
+	// the config script from replacing a runner of that name.
+	down := github.New("t")
+	down.BaseURL = "http://127.0.0.1:1"
+	if name, err := firstName(ctx, down, scope, AddOptions{}, "box", io.Discard); err != nil || name != "box" {
+		t.Errorf("unlisted name = %q, %v; want box", name, err)
+	}
+}
+
 func TestClaimAnotherConcurrent(t *testing.T) {
 	t.Setenv("GH_RUNNERS_HOME", t.TempDir())
 	old := oldRunner(t)
