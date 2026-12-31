@@ -3,7 +3,9 @@
 // GitHub with made-up data (account acme-dev, repositories of acme, machines
 // build-mac and build-pc). Nothing leaves this computer.
 // Usage: node demo.js <outdir>          (build the binary first: go build)
-// Then, with ffmpeg: frames -> ../../docs/images/demo.gif (see GIF below).
+// Then, in <outdir>, the GIF (two seconds a frame):
+//   ffmpeg -framerate 1/2 -pattern_type sequence -i f%d.png -vf "split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none" demo.gif
+// after renaming the frames f1.png to f6.png; it belongs in docs/images/.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -16,7 +18,7 @@ fs.mkdirSync(out, { recursive: true });
 
 const bin = path.join(root, process.platform === 'win32' ? 'gh-runners.exe' : 'gh-runners');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ghr-demo-'));
-const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, GH_RUNNERS_HOME: path.join(home, '.gh-runners'), GH_RUNNERS_ACCOUNT_MACHINES: 'off' });
+const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, GH_RUNNERS_HOME: path.join(home, '.gh-runners'), GH_RUNNERS_ACCOUNT_MACHINES: 'off', GH_RUNNERS_NO_GH_CLI: '1' });
 
 const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
 const repos = [
@@ -38,7 +40,7 @@ let runners = [
 const remote = { r1: 'online', r2: 'busy' };
 const peerRunner = { id: 'p1', scope: 'acme/web-app', name: 'build-pc', state: 'running', labels: ['self-hosted', 'Windows', 'X64', 'gh-runners', 'build-pc'] };
 const machines = {
-  main_host: false, listening: false, port: 0, account: true, allow_control: true, login: 'acme-dev',
+  main_host: false, listening: false, port: 0, account: true, link: 'on', allow_control: true, login: 'acme-dev',
   machines: [{
     id: 'pc1', online: true, peer: true, added: ago(9000), last_seen: ago(0),
     info: { hostname: 'build-pc', os: 'windows', arch: 'amd64', version: '1.0.0', runners: [peerRunner], login: 'acme-dev' },
@@ -68,7 +70,7 @@ async function main() {
       const u = new URL(req.url());
       const p = u.pathname;
       const json = (o) => req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
-      if (req.method() === 'GET' && p === '/api/repos') return json({ me: 'acme-dev', repos: repos.map((x) => Object.assign({ runner_ids: runners.filter((r) => r.scope === x.full_name).map((r) => r.id) }, x)), fetched: 'just now' });
+      if (req.method() === 'GET' && p === '/api/repos') return json({ me: 'acme-dev', repos: repos.map((x) => Object.assign({ runner_ids: runners.filter((r) => r.scope === x.full_name).map((r) => r.id) }, x)), fetched: ago(0) });
       if (req.method() === 'GET' && p === '/api/github-runners') return json(remote);
       if (req.method() === 'GET' && p === '/api/machines') return json(machines);
       if (req.method() === 'GET' && /^\/api\/machines\/.+\/api\/github-runners$/.test(p)) return json({ p1: 'online' });
@@ -83,6 +85,7 @@ async function main() {
       }
       return req.continue();
     });
+    await page.evaluate(() => localStorage.setItem('ghr-theme', 'light'));
     await page.reload({ waitUntil: 'networkidle0' });
     await t.tab('repos');
     await t.waitFor('repo list', () => page.$('#repo-q'), 30);
@@ -98,9 +101,10 @@ async function main() {
     await sleep(5000);
     await t.shot('3-ready');
 
-    await t.tab('machine');
-    await sleep(2500);
-    await t.shot('4-machine');
+    await t.tab('repos');
+    await t.click('#tab-repos', 'Refresh');
+    await sleep(1500);
+    await t.shot('4-repos');
 
     await t.tab('machines');
     await sleep(2500);

@@ -54,6 +54,8 @@ func Run(ctx context.Context, st *control.Status) []Check {
 	} else {
 		me, scopes, err := github.New(ts.Token).Me(ctx)
 		switch {
+		case github.IsRateLimited(err):
+			add(Note, "%v; the sign-in (token from %s) is not the problem", err, ts.Source)
 		case err != nil:
 			add(Fix, "token from %s does not work: %v", ts.Source, err)
 		case scopes == "":

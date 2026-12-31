@@ -254,7 +254,7 @@ function renderCI() {
   const names = ((S.repos && S.repos.repos) || []).filter((r) => !r.archived).map((r) => r.full_name);
   const pick = h('select', { 'aria-label': 'Repository', disabled: !names.length, onchange: (e) => { S.ciPick = e.target.value; } },
     names.map((n) => h('option', { value: n, selected: n === S.ciPick }, n)));
-  if (!S.repos && !S.reposLoading && !S.reposErr) loadRepos(false).then(() => redraw('ci'));
+  if (st.auth.signed_in && !S.repos && !S.reposLoading && !S.reposErr) loadRepos(false).then(() => redraw('ci'));
   const start = h('div', { class: 'card' },
     h('h2', {}, 'Test a pull request'),
     h('p', { class: 'muted' }, 'Runs the repository\'s ci.yml on your computers. Dry run is on to start with: it posts and merges nothing.'),
