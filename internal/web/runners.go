@@ -115,7 +115,7 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 	v := stateView{
 		Paused: st.Paused, PausedSince: since(st.PausedSince),
 		Version: s.h.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, Hostname: host,
-		MachineLabels: ops.MachineLabels(cfg), Home: store.Home(), RunnersDir: store.RunnersDir(),
+		MachineLabels: ops.MachineLabelsSeen(cfg), Home: store.Home(), RunnersDir: store.RunnersDir(),
 		DefaultDir: store.DefaultRunnersDir(), PID: st.PID, Started: since(st.Started),
 		Service: serviceView{svc.Installed, svc.Where}, Auth: s.authView(r.Context()),
 		Runners: s.runnerViews(st), OnDemand: st.OnDemand, LastSync: since(st.LastSync),
@@ -678,7 +678,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	turnedOnSync := in.Sync.Auto && !cfg.Sync.Auto
 	cfg.Labels, cfg.RunnerName, cfg.Sync, cfg.OnDemand = clean(in.Labels), strings.TrimSpace(in.RunnerName), in.Sync, in.OnDemand
 	cfg.AutoUpdate, cfg.MaxJobs = in.AutoUpdate, in.MaxJobs
-	cfg.UpdateInterval = in.UpdateInterval
+	cfg.UpdateInterval, cfg.DockerPrune = in.UpdateInterval, in.DockerPrune
 	cfg.Sync.Owners, cfg.Sync.Include, cfg.Sync.Exclude = clean(cfg.Sync.Owners), clean(cfg.Sync.Include), clean(cfg.Sync.Exclude)
 	cfg.OnDemand.Owners, cfg.OnDemand.Include, cfg.OnDemand.Exclude = clean(cfg.OnDemand.Owners), clean(cfg.OnDemand.Include), clean(cfg.OnDemand.Exclude)
 	if err := store.SaveConfig(cfg); err != nil {

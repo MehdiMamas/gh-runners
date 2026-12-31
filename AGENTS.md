@@ -120,4 +120,4 @@ on).
 
 ## Disk cleanup (#202)
 - `internal/proc/jobhook.go`: on every OS the runner gets `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` (`job-completed.sh`, `.ps1` on Windows) that empties `$GITHUB_WORKSPACE` (only under the runner's `_work`, only when no other Runner.Worker runs); macOS also shuts simulators down. A hook set in the environment or `.env` is left alone.
-- `internal/daemon/disk.go` `pruneDocker`: once a day (first disk pass included), when `docker info` works, `docker system prune -f --filter until=24h` (never volumes); logs the reclaimed space.
+- `internal/daemon/disk.go` `pruneDocker`: only with config `docker_prune` (off when unset; `keepDockerPrune` turns it on once where the log shows it ran before it had a setting), once a day (first disk pass included), when `docker info` works, `docker system prune -f --filter until=24h` (never volumes); logs the reclaimed space.

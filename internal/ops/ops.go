@@ -45,6 +45,10 @@ func MachineLabel(cfg store.Config) string {
 // GitHub adds self-hosted, the OS (Linux/macOS/Windows) and the arch itself.
 // "docker" is added exactly when `docker info` works on this machine.
 func Labels(cfg store.Config, extra []string) []string {
+	return labelsWith(cfg, extra, DockerAvailable())
+}
+
+func labelsWith(cfg store.Config, extra []string, docker bool) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, l := range append(append(append([]string{}, cfg.Labels...), MachineLabel(cfg)), extra...) {
@@ -55,7 +59,7 @@ func Labels(cfg store.Config, extra []string) []string {
 		seen[strings.ToLower(l)] = true
 		out = append(out, l)
 	}
-	return WithDockerLabel(out, DockerAvailable())
+	return WithDockerLabel(out, docker)
 }
 
 // AddOptions control Add.

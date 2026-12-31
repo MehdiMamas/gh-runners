@@ -17,9 +17,19 @@ import (
 // MachineLabels is the full label set a runner on this machine answers to:
 // what GitHub adds by default plus the configured custom labels.
 func MachineLabels(cfg store.Config) []string {
+	return builtinPlus(Labels(cfg, nil))
+}
+
+// MachineLabelsSeen is MachineLabels for a page that must not wait: whether
+// Docker works is the last known answer.
+func MachineLabelsSeen(cfg store.Config) []string {
+	return builtinPlus(labelsWith(cfg, nil, dockerSeen()))
+}
+
+func builtinPlus(custom []string) []string {
 	osLabel := map[string]string{"darwin": "macOS", "linux": "Linux", "windows": "Windows"}[runtime.GOOS]
 	archLabel := map[string]string{"amd64": "X64", "arm64": "ARM64", "arm": "ARM"}[runtime.GOARCH]
-	return append([]string{"self-hosted", osLabel, archLabel}, Labels(cfg, nil)...)
+	return append([]string{"self-hosted", osLabel, archLabel}, custom...)
 }
 
 // LocalState describes a runner as this machine sees it, for list and the
