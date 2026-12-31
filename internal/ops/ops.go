@@ -122,6 +122,9 @@ func Add(ctx context.Context, c *github.Client, scope github.Scope, o AddOptions
 	if o.Name != "" {
 		r.Name = strings.TrimSpace(o.Name)
 	}
+	if err := runner.CheckArgs(r.Name, r.Labels, r.Group); err != nil {
+		return store.Runner{}, err
+	}
 	local, err := store.ForScope(scope.String())
 	if err != nil {
 		return store.Runner{}, err

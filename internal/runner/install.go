@@ -298,8 +298,27 @@ type ConfigureOptions struct {
 	NoReplace bool
 }
 
+// CheckArgs refuses a runner name, label or group that Windows would not hand
+// to the runner's config script as plain text: that script goes through
+// cmd.exe, where a name like x&command runs the command. They can come from
+// another computer or a workflow file. Elsewhere there is no shell in between.
+func CheckArgs(name string, labels []string, group string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	for _, s := range append([]string{name, group}, labels...) {
+		if strings.ContainsAny(s, "\"&|<>^%!\r\n\x00") {
+			return fmt.Errorf("%q can't be used in a runner's name, label or group on Windows: leave out \" & | < > ^ %% and !", s)
+		}
+	}
+	return nil
+}
+
 // Configure registers the runner installed in dir with GitHub.
 func Configure(ctx context.Context, dir string, o ConfigureOptions, out io.Writer) error {
+	if err := CheckArgs(o.Name, o.Labels, o.Group); err != nil {
+		return err
+	}
 	args := []string{"--unattended", "--url", o.URL, "--token", o.Token, "--name", o.Name, "--work", "_work"}
 	if !o.NoReplace {
 		args = append(args, "--replace")
