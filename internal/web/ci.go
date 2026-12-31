@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -352,14 +353,17 @@ func orDash(s string) string {
 }
 
 // ciKey is what makes two run requests the same: repository, pull request and
-// the dry-run and approve options.
-func ciKey(full string, pr int, dry, approve bool) string {
-	return fmt.Sprintf("%s#%d/dry=%t/approve=%t", full, pr, dry, approve)
+// the options, machine and jobs: a request for other jobs or another machine is
+// not answered by a run that is already waiting.
+func ciKey(full string, pr int, dry, approve bool, machine string, jobs []string) string {
+	jobs = slices.Clone(jobs)
+	slices.Sort(jobs)
+	return fmt.Sprintf("%s#%d/dry=%t/approve=%t/machine=%q/jobs=%q", full, pr, dry, approve, strings.ToLower(machine), slices.Compact(jobs))
 }
 
 // queueCI queues one run of a pull request. auto marks runs the watch
-// started. At most one run per pull request (and dry/approve kind) waits in
-// the queue: a repeat request returns that task with existing true.
+// started. Of equal requests (see ciKey) at most one waits in the queue: a
+// repeat returns that task with existing true.
 func (s *Server) queueCI(owner, repo string, pr int, dry, approve, auto bool, machine string, jobs []string) (*task, bool, error) {
 	full := owner + "/" + repo
 	title := fmt.Sprintf("Local CI: %s #%d", full, pr)
@@ -372,7 +376,7 @@ func (s *Server) queueCI(owner, repo string, pr int, dry, approve, auto bool, ma
 		before = append(before, localci.Event{Time: queuedAt, Kind: "head", Text: fmt.Sprintf("The watcher saw a new commit on PR #%d.", pr)})
 	}
 	before = append(before, localci.Event{Time: queuedAt, Kind: "queued", Text: fmt.Sprintf("Queued Local CI for PR #%d.", pr)})
-	t, existing, err := s.ci.addKeyed(ciKey(full, pr, dry, approve), title, []string{full}, func(w io.Writer) error {
+	t, existing, err := s.ci.addKeyed(ciKey(full, pr, dry, approve, machine, jobs), title, []string{full}, func(w io.Writer) error {
 		ctx, cancel := context.WithCancel(s.ciContext())
 		defer cancel()
 		t, _ := w.(*task)

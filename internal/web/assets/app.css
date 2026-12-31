@@ -350,3 +350,4 @@ body.locked { display: grid; place-items: center; min-height: 100vh; padding: 16
 .fb-out { margin-top: 10px; }
 .fb-warn { color: var(--warn, #b45309); }
 dialog textarea { width: 100%; resize: vertical; margin-bottom: 8px; }
+input.short { width: 6em; }

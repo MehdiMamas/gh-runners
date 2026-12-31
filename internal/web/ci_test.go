@@ -326,11 +326,36 @@ func TestCIRunDuplicatePushRequest(t *testing.T) {
 	}
 }
 
+// Asking for other jobs or another machine is a new run, not the one waiting.
+func TestCIRunOtherJobsOrMachineQueues(t *testing.T) {
+	s, _ := setup(t)
+	ciBlockWorker(t, s)
+	first, _, err := s.queueCI("o", "r", 9, false, false, false, "", []string{"lint", "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		machine string
+		jobs    []string
+		same    bool
+	}{
+		{"", []string{"test", "lint"}, true}, // the order does not matter
+		{"", []string{"sign"}, false},
+		{"", nil, false}, // every job
+		{"build-pc", []string{"lint", "test"}, false},
+	} {
+		got, existing, err := s.queueCI("o", "r", 9, false, false, false, c.machine, c.jobs)
+		if err != nil || existing != c.same || (got.ID == first.ID) != c.same {
+			t.Errorf("%q %q: existing=%v task=%d first=%d err=%v", c.machine, c.jobs, existing, got.ID, first.ID, err)
+		}
+	}
+}
+
 func TestCIRunWhileSamePRRunningQueuesOne(t *testing.T) {
 	s, _ := setup(t)
 	release, started := make(chan struct{}), make(chan int, 1)
 	run := func(io.Writer) error { started <- 1; <-release; return nil }
-	key := ciKey("o/r", 3, false, false)
+	key := ciKey("o/r", 3, false, false, "", nil)
 	running, existing, err := s.ci.addKeyed(key, "Local CI: o/r #3", []string{"o/r"}, run)
 	if err != nil || existing {
 		t.Fatal(err, existing)

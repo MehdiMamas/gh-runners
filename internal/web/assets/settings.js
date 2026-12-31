@@ -19,8 +19,11 @@ function renderAutomation() {
   const select = (card, obj, key, options, def) => h('select', { onchange: (e) => { obj[key] = e.target.value; markDirty(card); } },
     options.map(([v, t]) => h('option', { value: v, selected: (dur(obj[key]) || def) === dur(v) }, t)));
   const check = (card, obj, key, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: (e) => { obj[key] = e.target.checked; markDirty(card); } }), label);
+  // Each card saves its own settings: edits in the other card stay unsaved.
   const save = async (card, msg) => guard(async () => {
-    await api('PUT', '/api/config', cfg);
+    const now = JSON.parse(JSON.stringify(S.state.config));
+    if (card === syncCard) now.sync = cfg.sync; else { now.on_demand = cfg.on_demand; now.max_jobs = cfg.max_jobs; }
+    await api('PUT', '/api/config', now);
     card.removeAttribute('data-dirty');
     toast(msg);
     await refreshState();
@@ -44,13 +47,16 @@ function renderAutomation() {
       h('button', { class: 'btn primary', onclick: () => save(syncCard, 'Sync rules saved') }, 'Save rules'),
       h('button', { class: 'btn', onclick: () => guard(async () => {
         mount(preview, h('div', { class: 'row muted' }, h('div', { class: 'spinner' }), 'Checking your repositories ...'));
-        const p = await api('GET', '/api/sync/plan');
+        const p = await api('POST', '/api/sync/plan', cfg.sync);
         mount(preview, h('div', { class: 'card' },
           h('p', {}, p.have + ' already have a runner here.'),
           p.add.length ? [h('p', {}, h('b', {}, 'Would add ' + p.add.length + ':')), h('div', { class: 'chips' }, p.add.map((n) => h('span', { class: 'chip' }, n)))] : h('p', {}, 'Nothing to add.'),
           p.prune.length ? [h('p', {}, h('b', {}, 'Would remove ' + p.prune.length + ':')), h('div', { class: 'chips' }, p.prune.map((n) => h('span', { class: 'chip' }, n)))] : null));
       }) }, 'Preview'),
-      h('button', { class: 'btn', onclick: () => guard(async () => { await api('POST', '/api/sync/apply'); loadTasks(); }) }, 'Sync now'),
+      h('button', { class: 'btn', onclick: () => guard(async () => {
+        if (syncCard.hasAttribute('data-dirty')) throw new Error('Save the rules first: a sync uses the saved ones.');
+        await api('POST', '/api/sync/apply'); loadTasks();
+      }) }, 'Sync now'),
       h('span', { class: 'muted small' }, st.last_sync ? 'Last auto-sync check ' + ago(st.last_sync) : ''),
       st.sync_error ? h('span', { class: 'err' }, 'Last sync failed: ' + st.sync_error) : null),
     preview);
@@ -88,7 +94,7 @@ function intervalField(card, cfg) {
   const units = [['minutes', 60], ['hours', 3600], ['days', 86400]];
   const cur = goSeconds(cfg.update_interval);
   const [u0, f0] = cur ? units.slice().reverse().find(([, f]) => cur % f === 0) || units[0] : ['hours', 3600];
-  const num = h('input', { type: 'number', min: 1, step: 1, value: cur ? String(cur / f0) : '6', 'aria-label': 'Update check interval', style: 'width:6em' });
+  const num = h('input', { type: 'number', min: 1, step: 1, value: cur ? String(cur / f0) : '6', 'aria-label': 'Update check interval', class: 'short' });
   const unit = h('select', { 'aria-label': 'Unit' }, units.map(([n]) => h('option', { value: n, selected: n === u0 }, n)));
   const say = h('span', { class: 'hint' });
   const save = h('button', { class: 'btn' }, 'Save');

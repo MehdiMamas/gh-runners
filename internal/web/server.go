@@ -242,6 +242,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/runners/{id}/log", s.getRunnerLog)
 	mux.HandleFunc("GET /api/daemon-log", s.getDaemonLog)
 	mux.HandleFunc("GET /api/sync/plan", s.getSyncPlan)
+	mux.HandleFunc("POST /api/sync/plan", s.postSyncPlan)
 	mux.HandleFunc("POST /api/sync/apply", s.postSyncApply)
 	mux.HandleFunc("PUT /api/config", s.putConfig)
 	mux.HandleFunc("POST /api/runners-dir", s.postRunnersDir)
