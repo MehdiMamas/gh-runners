@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -151,14 +152,19 @@ func newFleetTest(t *testing.T) *fleetTest {
 	return f
 }
 
-// runnerPackage is a runner archive with no config script in it.
+// runnerPackage is a runner archive whose config script prints its arguments
+// and fails.
 func runnerPackage(t *testing.T) ([]byte, string) {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
-	body := []byte("not a real runner\n")
-	_ = tw.WriteHeader(&tar.Header{Name: "README.txt", Mode: 0o644, Size: int64(len(body))})
-	_, _ = tw.Write(body)
+	for name, body := range map[string]string{
+		"config.sh":  "#!/bin/sh\necho \"config args: $*\"\nexit 1\n",
+		"config.cmd": "@echo config args: %*\r\n@exit /b 1\r\n",
+	} {
+		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body))})
+		_, _ = io.WriteString(tw, body)
+	}
 	_ = tw.Close()
 	_ = zw.Close()
 	sum := sha256.Sum256(buf.Bytes())
@@ -240,6 +246,9 @@ func TestMachineAllowlist(t *testing.T) {
 
 func TestRemoteAddUsesHostGitHub(t *testing.T) {
 	f := newFleetTest(t)
+	if runtime.GOOS == "windows" { // cmd.exe runs the config script; setup emptied PATH
+		t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	}
 	var started struct {
 		Task int `json:"task"`
 	}
@@ -247,8 +256,8 @@ func TestRemoteAddUsesHostGitHub(t *testing.T) {
 		t.Fatalf("add: %d", code)
 	}
 	tv := f.waitTask(t, started.Task)
-	// The test package has no config script, so registering stops there,
-	// after the host handed over a registration token.
+	// The config script of the test package fails, so registering stops
+	// there, after the host handed over a registration token.
 	if tv.State != "failed" || !strings.Contains(tv.Log+tv.Error, "config script") {
 		t.Fatalf("task: %+v", tv)
 	}
@@ -262,8 +271,11 @@ func TestRemoteAddUsesHostGitHub(t *testing.T) {
 			t.Errorf("GitHub did not see %q: %v", want, g)
 		}
 	}
-	if rn, err := store.Load("octo__private"); err != nil || !slices.Contains(rn.Labels, "heavy") {
-		t.Fatalf("runner on the member: %+v %v", rn, err)
+	if !regexp.MustCompile(`config args: .*--token RUNNER-TOKEN .*--labels \S*\bheavy\b`).MatchString(tv.Log) {
+		t.Errorf("the member's config script did not get the token and label:\n%s", tv.Log)
+	}
+	if left, err := store.List(); err != nil || len(left) != 0 {
+		t.Errorf("the failed add left %+v %v on the member", left, err)
 	}
 }
 
