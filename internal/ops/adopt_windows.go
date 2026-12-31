@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -20,6 +21,11 @@ func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }
 
+// serviceRe is how GitHub's runner names its Windows service. The name is read
+// from a file jobs can change and is used with administrator rights, so
+// nothing else is taken for one.
+var serviceRe = regexp.MustCompile(`^actions\.runner\.[A-Za-z0-9._-]+$`)
+
 // windowsService is the service config.cmd --runasservice installed for
 // the runner in dir; its name is kept in dir/.service.
 func windowsService(dir string) string {
@@ -28,7 +34,7 @@ func windowsService(dir string) string {
 		return ""
 	}
 	name := strings.TrimSpace(strings.TrimPrefix(string(b), "\xef\xbb\xbf"))
-	if name == "" {
+	if !serviceRe.MatchString(name) {
 		return ""
 	}
 	cmd := exec.Command("sc.exe", "query", name)
