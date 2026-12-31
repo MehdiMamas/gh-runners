@@ -303,6 +303,9 @@ func (s *Server) postAdd(w http.ResponseWriter, r *http.Request) {
 		// Name names it (one repo only), else the machine name gets -2, -3...
 		Another bool   `json:"another"`
 		Name    string `json:"name"`
+		// NoStartup leaves "Start at login" as it is: the runners then stay
+		// off after a restart until gh-runners is opened.
+		NoStartup bool `json:"no_startup"`
 	}
 	if err := readBody(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -381,7 +384,9 @@ func (s *Server) postAdd(w http.ResponseWriter, r *http.Request) {
 		s.remote.reset()
 		s.ghRunners.reset()
 		s.h.Reload()
-		s.ensureService(out)
+		if !body.NoStartup {
+			s.ensureService(out)
+		}
 		if failed > 0 {
 			return fmt.Errorf("%d of %d failed; see the log", failed, len(scopes))
 		}

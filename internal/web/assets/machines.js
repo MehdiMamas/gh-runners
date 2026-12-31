@@ -50,10 +50,18 @@ async function startStop(r, stop) {
   });
 }
 
+// busyNow asks GitHub again before a warning about a running job: what the
+// page knows can be a minute old.
+async function busyNow(r) {
+  if (S.remote[r.id] !== 'busy') return false;
+  try { S.remote = await api('GET', '/api/github-runners?fresh=1'); } catch { /* keep the warning */ }
+  return S.remote[r.id] === 'busy';
+}
+
 // restartRunner stops the runner and starts it again, so it picks up tools
 // installed since it started. A job it is running is cancelled.
 async function restartRunner(r) {
-  if (S.remote[r.id] === 'busy' && !await confirmBusy([r.name], 'Restarting')) return;
+  if (await busyNow(r) && !await confirmBusy([r.name], 'Restarting')) return;
   await guard(async () => { await api('POST', `/api/runners/${encodeURIComponent(r.id)}/restart`); loadTasks(); });
 }
 
@@ -62,7 +70,7 @@ async function removeRunner(r) {
   const body = [h('p', {}, 'This stops the runner ', h('b', {}, r.name), ', removes it from ', h('b', {}, r.scope), ' on GitHub and deletes its folder:'), h('p', {}, h('code', {}, r.dir)),
     rest.length ? h('p', { class: 'muted' }, 'The other runner' + (rest.length > 1 ? 's' : '') + ' of ' + r.scope + ' here (' + rest.map((x) => x.name).join(', ') + ') keep' + (rest.length > 1 ? '' : 's') + ' running.') : null];
   if (!await confirmDialog('Remove the runner ' + r.name + '?', body, 'Remove', true)) return;
-  if (S.remote[r.id] === 'busy' && !await confirmBusy([r.name], 'Removing')) return;
+  if (await busyNow(r) && !await confirmBusy([r.name], 'Removing')) return;
   await guard(async () => { await api('POST', `/api/runners/${encodeURIComponent(r.id)}/remove`); loadTasks(); });
 }
 
@@ -214,7 +222,8 @@ function renderMachines() {
       : h('p', { class: 'muted' }, 'No runners on this computer.'),
     f.account ? h('div', { class: 'manage-switch' },
       sw(f.allow_control !== false, (on) => setAllowControl(on), 'Let my other PCs control this one'),
-      h('p', { class: 'muted small' }, 'PCs signed in to the same GitHub account can start, stop and change the runners here. They can do nothing else: no sign-in, settings or files. Off, and they only see this computer.')) : null,
+      h('p', { class: 'muted small' }, 'PCs signed in to the same GitHub account can start, stop and change the runners here. They can do nothing else: no sign-in, settings or files. Off, and they only see this computer.'),
+      f.link === 'on' ? h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: unlink }, 'Unlink this computer')) : null) : null,
     (st.ci_active || []).length ? [h('h3', {}, 'Local CI running now'), h('div', { class: 'mrunners' }, ciActiveRows(st.ci_active))] : null);
   mount(el,
     memberNotice(),
@@ -222,10 +231,41 @@ function renderMachines() {
     (f.account_error || f.account_note) ? h('div', { class: f.account_error ? 'notice bad' : 'notice' }, h('div', { class: 'grow' }, f.account_error ? 'Cannot reach your other PCs: ' + f.account_error + '.' : f.account_note)) : null,
     (f.listening || !f.main_host) ? null : h('div', { class: 'notice bad' }, h('div', { class: 'grow' }, 'Not listening for machines' + (f.error ? ': ' + f.error : '') + '.'), h('button', { class: 'btn', onclick: () => selectTab('settings') }, 'Open settings')),
     mine,
-    members.length ? members.map(machineCard) : h('div', { class: 'card empty' },
+    f.link === 'on' || !st.auth.signed_in ? null : linkCard(),
+    members.length ? members.map(machineCard) : f.link !== 'on' && !f.main_host ? null : h('div', { class: 'card empty' },
       h('h2', {}, 'No other machines yet'),
       f.main_host ? h('p', {}, 'Add a machine to see and manage its runners from here.') : h('p', {}, 'Sign in to the same GitHub account on another PC and it shows up here by itself.'),
       f.main_host ? h('button', { class: 'btn primary', onclick: addMachine }, 'Add a machine') : null));
+}
+
+// linkCard asks whether to link this computer with the account's other ones.
+// Nothing is linked or published before someone says so here.
+function linkCard() {
+  const asked = S.fleet.link === 'off';
+  const control = h('input', { type: 'checkbox', checked: S.linkControl, onchange: (e) => { S.linkControl = e.target.checked; } });
+  return h('div', { class: 'card', id: 'link-card' },
+    h('h2', {}, asked ? 'This computer is not linked' : 'Do you have other computers?'),
+    h('p', {}, 'Link them to see and manage all your runners from one place. Computers signed in to the same GitHub account and linked find each other by themselves.'),
+    h('p', { class: 'muted small' }, 'This saves a small file about this computer (name, system, version, addresses) in ', h('code', {}, 'gh-runners-machines'), ', a private repository on your GitHub account. gh-runners creates it if you don\'t have it yet.'),
+    h('label', { class: 'check tall' }, control, h('span', {}, 'Let my other computers control the runners here', h('span', { class: 'hint' }, 'Start, stop, add and remove. Off: they only see this one. You can change it any time.'))),
+    h('div', { class: 'row', 'data-gap': '1' },
+      h('button', { class: 'btn primary', onclick: () => setLink(true, S.linkControl) }, 'Link this computer'),
+      asked ? null : h('button', { class: 'btn', onclick: () => setLink(false, false) }, 'Not now')));
+}
+
+async function setLink(on, control) {
+  await guard(async () => {
+    S.fleet = await api('POST', '/api/machines/link', { on, control });
+    toast(on ? 'Linking this computer. Your other ones show up in about a minute' : 'This computer is not linked');
+    syncMachinesTab();
+    redraw('machines');
+    setTimeout(loadFleet, 4000);
+  });
+}
+
+async function unlink() {
+  if (!await confirmDialog('Unlink this computer?', 'Your other computers no longer see it, and it no longer sees them. Its runners keep running.', 'Unlink', true)) return;
+  await setLink(false, false);
 }
 
 async function setAllowControl(on) {
@@ -340,7 +380,7 @@ async function removeMachine(m) {
 async function addToMachine(m) {
   await guard(async () => {
     const base = mbase(m);
-    const [rs, st] = await Promise.all([api('GET', base + '/api/repos'), api('GET', base + '/api/state')]);
+    const rs = await api('GET', base + '/api/repos');
     const have = new Set((m.info.runners || []).map((r) => r.scope.toLowerCase()));
     // Repositories without admin rights take no runner, but Local CI can
     // still run their pull requests on the fleet, this machine included.
@@ -359,29 +399,13 @@ async function addToMachine(m) {
               r.admin ? null : h('span', { class: 'pill plain', title: 'Only repository admins can add runners.' }, 'No admin rights'))),
           h('div', { class: 'actions' },
             h('button', { class: 'btn small' + (r.admin ? '' : ' primary'), title: 'Run this repo\'s ci.yml on your machines, no runner needed.', onclick: () => { closeDialog(); ciDialog(r.full_name); } }, 'Local CI'),
-            r.admin ? h('button', { class: 'btn small primary', onclick: () => { closeDialog(); addRunnerTo(m, st, r, has); } }, has ? 'Add another' : 'Add runner') : null));
+            r.admin ? h('button', { class: 'btn small primary', onclick: () => { closeDialog(); openAdd([r.full_name], { machine: m, another: has }); } }, has ? 'Add another' : 'Add runner') : null));
       }) : h('div', { class: 'empty small' }, repos.length ? 'Nothing matches.' : 'No repositories on this machine\'s GitHub account.'));
     };
     q.addEventListener('input', draw);
     draw();
     openDialog({ title: 'Add a runner or Local CI on ' + machineName(m), body: [h('p', { class: 'muted' }, 'Pick a repository. Add runner sets up a runner on ' + machineName(m) + '. Local CI needs no admin rights: it runs the repo\'s ci.yml on the machines that fit each job, ' + machineName(m) + ' included.'), h('div', { class: 'toolbar' }, q), box], foot: [h('button', { class: 'btn', onclick: closeDialog }, 'Cancel')] });
     setTimeout(() => q.focus(), 50);
-  });
-}
-
-async function addRunnerTo(m, st, r, another) {
-  if (!r.private && !another) {
-    const ok = await confirmDialog('Add a runner to a public repository?', [
-      h('p', {}, h('b', {}, r.full_name), ' is public.'),
-      h('p', {}, 'Anyone on GitHub can open a pull request whose workflow then runs on ' + machineName(m) + ', with its files in reach. GitHub recommends self-hosted runners only for private repositories.')], 'Add anyway', true);
-    if (!ok) return;
-  }
-  const picked = await pickLabels([r.full_name], another, st, mbase(m));
-  if (picked === null) return;
-  await guard(async () => {
-    const res = await api('POST', mbase(m) + '/api/add', { repos: [r.full_name], labels: picked.labels, allow_public: !r.private, another: !!another, name: picked.name || undefined });
-    toast('Adding a runner to ' + r.full_name + ' on ' + machineName(m) + ' ...');
-    watchTask(m, res, 'Add ' + r.full_name);
   });
 }
 

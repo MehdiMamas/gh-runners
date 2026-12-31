@@ -91,14 +91,12 @@ async function main() {
 
     const row = await t.waitFor('row of acme/mobile-app', () => t.repoRow('acme/mobile-app'), 30);
     await t.click(row, 'Add runner');
-    await t.waitFor('labels dialog', () => page.evaluate(() => /Labels of the new runner/.test(document.querySelector('#dialog')?.innerText || '')), 30);
+    await t.addPage();
     await sleep(500);
-    await t.shot('2-add-dialog');
-    await t.click('#dialog .dlg-foot', 'Add runner');
-    await sleep(3000);
-    await t.click('#tab-repos', 'Refresh');
-    await sleep(4000);
-    await t.shot('3-added');
+    await t.shot('2-add');
+    await (await page.$('#tab-add .action-bar .primary')).click();
+    await sleep(5000);
+    await t.shot('3-ready');
 
     await t.tab('machine');
     await sleep(2500);

@@ -22,11 +22,7 @@ function renderRepos() {
   const st = S.state;
   if (!st) return;
   if (!st.auth.signed_in) {
-    mount(el, h('div', { class: 'card hero' },
-      h('h2', {}, 'Sign in to see your repositories'),
-      h('p', { class: 'muted' }, 'Then pick a repository and click "Add runner". gh-runners downloads the GitHub Actions runner, registers it and keeps it running on this computer.'),
-      st.auth.error && !st.auth.error.startsWith('not signed in') ? h('p', { class: 'err' }, st.auth.error) : null,
-      h('div', { class: 'row' }, h('button', { class: 'btn primary big', onclick: signIn }, 'Sign in to GitHub'))));
+    mount(el, welcome(st));
     return;
   }
   if (!S.repos) {
@@ -75,6 +71,7 @@ function renderRepos() {
 
   const rows = shown.map((r) => repoRow(r, addable(r)));
   mount(el,
+    firstRepoCard(st),
     h('div', { class: 'toolbar' }, search, ownerSel, showSel,
       h('button', { class: 'btn', onclick: () => loadRepos(true), disabled: S.reposLoading }, S.reposLoading ? 'Loading ...' : 'Refresh')),
     foundBanner(), orgHint, bulk,
@@ -157,39 +154,11 @@ function runnerRow(lr) {
       h('button', { class: 'btn small danger', onclick: () => removeRunner(lr) }, 'Remove')));
 }
 
-// addRepos adds a runner to each repository. another adds one more to
-// repositories that already have a runner here.
-async function addRepos(names, another) {
+// addRepos opens the Add page for repositories that are not being added
+// already. another adds one more to repositories that have a runner here.
+function addRepos(names, another) {
   if (!another) names = names.filter((n) => !repoBusy(n));
-  if (!names.length) return;
-  const repos = (S.repos ? S.repos.repos : []).filter((r) => names.includes(r.full_name));
-  const pub = repos.filter((r) => !r.private).map((r) => r.full_name);
-  // The warning was already accepted when the first runner was added.
-  if (pub.length && !another) {
-    const ok = await confirmDialog('Add a runner to a public repository?', [
-      h('p', {}, h('b', {}, pub.join(', ')), pub.length === 1 ? ' is public.' : ' are public.'),
-      h('p', {}, 'Anyone on GitHub can open a pull request whose workflow then runs on this computer, with your files in reach. GitHub recommends self-hosted runners only for private repositories.')],
-    'Add anyway', true);
-    if (!ok) return;
-  }
-  const picked = await pickLabels(names, another);
-  if (picked === null) return;
-  const { labels, name } = picked;
-  // Another add may have started while the dialog was open.
-  if (!another) names = names.filter((n) => !repoBusy(n));
-  if (!names.length) return;
-  const keys = names.map((n) => n.toLowerCase());
-  keys.forEach((k) => S.pending.add(k));
-  names.forEach((n) => S.picked.delete(n));
-  renderRepos();
-  await guard(async () => {
-    await api('POST', '/api/add', { repos: names, labels, allow_public: pub.length > 0, another: !!another, name: name || undefined });
-    const tag = labels.length ? ' (' + labels.join(', ') + ')' : '';
-    toast((names.length === 1 ? (another ? 'Adding another runner to ' : 'Adding a runner to ') + names[0] : 'Adding ' + names.length + ' runners') + tag + ' ...');
-  });
-  await loadTasks();
-  keys.forEach((k) => S.pending.delete(k));
-  renderRepos();
+  if (names.length) openAdd(names, { another: !!another });
 }
 
 // ---------- busy repositories ----------
@@ -231,7 +200,7 @@ function setTakes(set, labels) { const have = lower(labels); return lower(set.la
 function setNeeds(set, fixed) {
   const have = lower(fixed);
   const miss = set.labels.filter((l) => { const k = l.toLowerCase(); return (OS_LABELS.includes(k) || ARCH_LABELS.includes(k)) && !have.includes(k); });
-  return 'Needs a ' + miss.join(' ') + ' runner';
+  return 'No match: needs ' + miss.join(' ');
 }
 
 // setsList shows the runs-on label sets of the workflows and whether a
@@ -246,7 +215,7 @@ function setsList(sets, fixed, labels, pick) {
       h('div', { class: 'grow' },
         h('div', { class: 'chips' }, h('span', { class: 'muted small' }, 'runs-on:'), set.labels.map((l) => h('span', { class: 'chip' + (custom.includes(l) ? ' custom' : '') }, l))),
         h('div', { class: 'muted small' }, set.jobs + (set.jobs === 1 ? ' job' : ' jobs') + ' in ' + set.files.join(', '))),
-      h('span', { class: 'pill ' + (takes ? 'ok' : fits ? '' : 'bad') }, takes ? 'Takes these jobs' : fits ? 'Not these jobs' : setNeeds(set, fixed)));
+      h('span', { class: 'pill ' + (takes ? 'ok' : fits ? '' : 'bad') }, takes ? 'Match' : fits ? 'No match' : setNeeds(set, fixed)));
   }));
 }
 
@@ -304,70 +273,6 @@ function labelEditor(labels, fixed, onchange) {
   };
   draw();
   return { el: h('div', { class: 'stack' }, common, chips, h('div', { class: 'row' }, input, h('button', { class: 'btn small', onclick: take }, 'Add label'))), take, redraw: draw };
-}
-
-// pickLabels asks which labels new runners get, suggesting the ones the
-// repositories' workflows ask for, and, for one more runner of a single
-// repository, its name. It resolves to {labels, name}, or null when
-// cancelled. st and api are the dashboard state and API prefix of the
-// machine the runners go on: this one by default.
-function pickLabels(names, another, st = S.state, apiBase = '') {
-  const fixed = st.machine_labels.slice();
-  const chosen = [];
-  const base = (st.config && st.config.runner_name) || st.hostname;
-  const nameInput = another && names.length === 1
-    ? h('input', { type: 'text', 'aria-label': 'Runner name', placeholder: base + '-2', maxlength: '64' })
-    : null;
-  return new Promise((resolve) => {
-    let answered = false;
-    const done = (v) => { answered = true; closeDialog(); resolve(v); };
-    let found = null;
-    const setsBox = h('div', {}, h('div', { class: 'row muted' }, h('div', { class: 'spinner' }), 'Reading the workflows ...'));
-    const drawSets = () => {
-      if (!found) return;
-      const pick = (set, on) => {
-        for (const l of customOf(set.labels)) {
-          const i = lower(chosen).indexOf(l.toLowerCase());
-          if (on && i < 0 && !lower(fixed).includes(l.toLowerCase())) chosen.push(l);
-          if (!on && i >= 0) chosen.splice(i, 1);
-        }
-        editor.redraw(); drawSets();
-      };
-      mount(setsBox,
-        found.sets.length
-          ? [h('p', {}, 'Your workflows ask for these runners. Tick the jobs this computer should take:'), setsList(found.sets, fixed, fixed.concat(chosen), pick)]
-          : h('p', { class: 'muted' }, 'No workflow in ' + (names.length === 1 ? names[0] : 'these repositories') + ' asks for a self-hosted runner yet. Add the labels your jobs will use, or none.'),
-        found.more ? h('p', { class: 'muted small' }, 'Looked at the workflows of the first ' + found.more + ' repositories.') : null,
-        found.errors.length ? h('p', { class: 'err' }, 'Could not read: ' + found.errors.join('; ')) : null);
-    };
-    const editor = labelEditor(chosen, fixed, drawSets);
-    const n = names.length;
-    openDialog({
-      title: n === 1 ? (another ? 'Add another runner to ' : 'Add a runner to ') + names[0] : (another ? 'Add another runner to ' : 'Add runners to ') + n + ' repositories',
-      body: [
-        another ? h('p', {}, 'A runner takes one job at a time. A second runner with other labels, say light next to heavy, lets short jobs run while a long one is busy. The runners already here keep running.') : null,
-        h('p', { class: 'muted' }, 'A job runs on a runner that has every label in its runs-on. With runs-on: [self-hosted, heavy], only runners labelled heavy take it.'),
-        setsBox,
-        h('h3', {}, 'Labels of the new runner' + (n > 1 ? 's' : '')),
-        editor.el,
-        h('p', { class: 'muted small' }, 'GitHub adds self-hosted, the OS and the CPU; gh-runners adds ' + list(fixed.slice(3)) + '. You can change labels later.'),
-        nameInput ? [h('h3', {}, 'Name on GitHub'), nameInput,
-          h('p', { class: 'muted small' }, 'Leave it empty to get the next free name, like ' + base + '-2. It must not be taken by another runner of ' + names[0] + '.')] : null],
-      foot: [h('button', { class: 'btn', onclick: () => done(null) }, 'Cancel'),
-        h('button', { class: 'btn primary', onclick: () => { editor.take(); done({ labels: chosen.slice(), name: nameInput ? nameInput.value.trim() : '' }); } }, n === 1 ? 'Add runner' : 'Add ' + n + ' runners')],
-      onclose: () => { if (!answered) resolve(null); },
-    });
-    const look = names.slice(0, 20);
-    workflowSets(look, apiBase).then((r) => {
-      found = Object.assign(r, { more: names.length > look.length ? look.length : 0 });
-      // Preselect the labels of the most used set this computer can take.
-      const extra = (s) => customOf(s.labels).filter((l) => !lower(fixed).includes(l.toLowerCase()));
-      const best = found.sets.find((s) => setFits(s, fixed) && extra(s).length);
-      if (best && !chosen.length) chosen.push(...extra(best));
-      editor.redraw();
-      drawSets();
-    });
-  });
 }
 
 // editLabels changes the custom labels of a runner on GitHub.

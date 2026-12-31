@@ -46,6 +46,7 @@ type Hooks struct {
 	WakeJIT     func()
 	ResetClient func()
 	UpdateNow   func()
+	Relink      func()
 	// Pause stops everything gh-runners runs here; Resume undoes it.
 	Pause  func() error
 	Resume func() error
@@ -92,7 +93,7 @@ func New(h Hooks, secret string) *Server {
 	if h.Log == nil {
 		h.Log = log.New(log.Writer(), "", log.LstdFlags)
 	}
-	for _, f := range []*func(){&h.Reload, &h.SyncNow, &h.WakeJIT, &h.ResetClient, &h.UpdateNow} {
+	for _, f := range []*func(){&h.Reload, &h.SyncNow, &h.WakeJIT, &h.ResetClient, &h.UpdateNow, &h.Relink} {
 		if *f == nil {
 			*f = func() {}
 		}
@@ -280,6 +281,7 @@ func (s *Server) api() http.Handler {
 	mux.HandleFunc("POST /api/machines/invite", s.postInvite)
 	mux.HandleFunc("POST /api/machines/leave", s.postLeave)
 	mux.HandleFunc("POST /api/machines/allow-control", s.postAllowControl)
+	mux.HandleFunc("POST /api/machines/link", s.postLink)
 	mux.HandleFunc("POST /api/machines/{id}/remove", s.postRemoveMachine)
 	mux.HandleFunc("POST /api/machines/{id}/manage", s.postManage)
 	mux.HandleFunc("/api/machines/{id}/api/{rest...}", s.proxyMachine)

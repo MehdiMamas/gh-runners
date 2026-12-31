@@ -52,6 +52,9 @@ type machinesView struct {
 	AccountNote  string `json:"account_note,omitempty"`
 	AccountPort  int    `json:"account_port,omitempty"`
 	AllowControl bool   `json:"allow_control"`
+	// Link is "on", "off", or "ask" while nobody decided whether this
+	// computer links with the account's other ones.
+	Link string `json:"link"`
 	// Login is the GitHub login this machine is signed in with, so the page
 	// can tell members of the same account (which move to account machines)
 	// from the others.
@@ -128,7 +131,7 @@ func (s *Server) isPeer(id string) bool { return s.h.Peers != nil && s.h.Peers.H
 
 func (s *Server) getMachines(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := store.LoadConfig()
-	v := machinesView{MainHost: cfg.MainHost, Machines: []fleet.Machine{}, AllowControl: cfg.AllowControlOn()}
+	v := machinesView{MainHost: cfg.MainHost, Machines: []fleet.Machine{}, AllowControl: cfg.AllowControlOn(), Link: linkState(cfg)}
 	if h := s.h.Host; h != nil {
 		v.Listening, v.Port = h.Running()
 		if err := h.StartErr(); err != nil {
@@ -253,6 +256,42 @@ func (s *Server) postAllowControl(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.getMachines(w, r)
+}
+
+func linkState(cfg store.Config) string {
+	switch on, decided := cfg.Linked(); {
+	case on:
+		return "on"
+	case decided:
+		return "off"
+	}
+	return "ask"
+}
+
+// postLink answers whether this computer links with the others signed in to
+// the same GitHub account, and whether they may control it. The daemon then
+// starts linking, or takes it out of the account's list and stops.
+func (s *Server) postLink(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		On      bool `json:"on"`
+		Control bool `json:"control"`
+	}
+	if err := readBody(r, &body); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	cfg, err := store.LoadConfig()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	cfg.LinkMachines, cfg.AllowControl = &body.On, &body.Control
+	if err := store.SaveConfig(cfg); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.h.Relink()
 	s.getMachines(w, r)
 }
 
