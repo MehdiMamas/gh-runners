@@ -154,3 +154,4 @@ label.check .hint { display: block; color: var(--muted); font-size: 12.5px; }
   .action-bar .primary { flex: 1; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .spinner { animation-duration: 3s; } }
+.machine-card .card-head > div:first-child { flex: 1 0 260px; }

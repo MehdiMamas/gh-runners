@@ -421,8 +421,10 @@ func runUses(ctx context.Context, st Step, ws, runDir string, env []string, log 
 		}
 		want := st.With["node-version"]
 		if want == "" && st.With["node-version-file"] != "" {
-			b, _ := os.ReadFile(filepath.Join(ws, st.With["node-version-file"]))
-			want = strings.TrimSpace(string(b))
+			if p := filepath.FromSlash(st.With["node-version-file"]); filepath.IsLocal(p) {
+				b, _ := os.ReadFile(filepath.Join(ws, p))
+				want = strings.TrimSpace(string(b))
+			}
 		}
 		if wm, gm := majorOf(want), majorOf(out); wm != "" && wm != gm {
 			fmt.Fprintf(log, "warning: workflow wants node %s, this machine has %s; continuing\n", want, strings.TrimSpace(out))
@@ -570,12 +572,21 @@ func firstLine(s string) string {
 }
 
 // copyArtifact copies upload-artifact's with.path entries (one per line)
-// into <runDir>/artifacts/<name>/.
+// into <runDir>/artifacts/<name>/. The name and paths are the pull request's,
+// so ones that lead out of the two folders are refused.
 func copyArtifact(st Step, ws, runDir string, log io.Writer) error {
-	out := filepath.Join(runDir, "artifacts", st.With["name"])
+	name := filepath.FromSlash(st.With["name"])
+	if name != "" && !filepath.IsLocal(name) {
+		return fmt.Errorf("artifact name %q is not a plain name", st.With["name"])
+	}
+	out := filepath.Join(runDir, "artifacts", name)
 	for _, p := range strings.Split(st.With["path"], "\n") {
 		p = strings.TrimSpace(p)
 		if p == "" {
+			continue
+		}
+		if !filepath.IsLocal(filepath.FromSlash(p)) {
+			fmt.Fprintf(log, "artifact path %s is outside the checkout, skipping\n", p)
 			continue
 		}
 		src := filepath.Join(ws, filepath.FromSlash(p))

@@ -258,7 +258,8 @@ function renderCI() {
   const start = h('div', { class: 'card' },
     h('h2', {}, 'Test a pull request'),
     h('p', { class: 'muted' }, 'Runs the repository\'s ci.yml on your computers. Dry run is on to start with: it posts and merges nothing.'),
-    !st.auth.signed_in ? h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: signIn }, 'Sign in to GitHub'))
+    st.auth.waiting ? h('p', { class: 'muted' }, 'Waiting for GitHub: ' + st.auth.error + '.')
+      : !st.auth.signed_in ? h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: signIn }, 'Sign in to GitHub'))
       : S.reposErr ? h('p', { class: 'err' }, S.reposErr)
         : h('div', { class: 'row' }, pick, h('button', { class: 'btn primary', disabled: !names.length, onclick: () => ciDialog(pick.value) }, names.length ? 'Choose' : 'Loading ...')));
   const watching = h('div', { class: 'card' },

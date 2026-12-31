@@ -289,7 +289,7 @@ function render() {
 function renderBanner() {
   const st = S.state;
   const items = [];
-  if (st.auth.error && st.auth.saved) {
+  if (st.auth.error && st.auth.saved && !st.auth.waiting) {
     items.push(h('div', { class: 'notice bad' }, h('div', { class: 'grow' }, st.auth.error), h('button', { class: 'btn', onclick: signIn }, 'Sign in again')));
   }
   if (!st.service.installed && st.runners.length && S.tab !== 'ready') { // the checklist has its own line for it

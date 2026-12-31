@@ -408,7 +408,7 @@ func (s *Server) ensureService(out io.Writer) {
 
 func (s *Server) findRunner(w http.ResponseWriter, r *http.Request) (store.Runner, bool) {
 	rn, err := store.Load(r.PathValue("id"))
-	if err != nil || strings.ContainsAny(r.PathValue("id"), `/\`) {
+	if err != nil {
 		fail(w, http.StatusNotFound, fmt.Errorf("no runner %q on this machine", r.PathValue("id")))
 		return store.Runner{}, false
 	}

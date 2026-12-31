@@ -13,14 +13,14 @@ const PAGES = {
   machine: { draw: () => renderMachine(), title: () => 'Runners on ' + (S.arg ? (shownMachine() ? machineName(shownMachine()) : 'another computer') : S.state ? S.state.hostname : 'this computer'), parent: 'machines', open: () => { loadRemote(); loadMachineGh(); } },
   ci: { draw: () => renderCI(), title: 'Local CI', sub: 'Test pull requests on your own computers, without adding a runner.', open: () => loadCI() },
   activity: { draw: () => renderActivity(false), title: 'Activity', sub: 'What you did from this dashboard, and the Local CI runs.', open: () => { loadTasks(); loadCI(); } },
-  automation: { draw: () => renderAutomation(), title: 'Automation', sub: 'Let gh-runners add runners for you.' },
+  automation: { draw: () => renderAutomation(), open: () => mount(syncPreview), title: 'Automation', sub: 'Let gh-runners add runners for you.' },
   settings: { draw: () => renderSettings(), title: 'Settings', sub: 'How gh-runners works on this computer.', open: () => loadFleet() },
   health: { draw: () => renderHealth(), title: 'Diagnostics', sub: 'What gh-runners checked on this computer.' },
   more: { draw: () => renderMore(), title: 'More' },
 };
 // On a phone these open from More, not from the bar at the bottom.
 const IN_MORE = ['automation', 'settings', 'health'];
-function signedOut() { return !!S.state && !S.state.auth.signed_in; }
+function signedOut() { return !!S.state && !S.state.auth.signed_in && !S.state.auth.waiting; }
 const phone = matchMedia('(max-width: 820px)');
 
 function icon(name) {
@@ -100,8 +100,14 @@ function nextTheme() {
   renderHeader();
 }
 
+let headerShown = '';
 function renderHeader() {
   const st = S.state;
+  // It is called every few seconds: drawing it again only when something
+  // changed keeps a click on its buttons from landing on a replaced one.
+  const now = JSON.stringify([st.hostname, st.os, st.arch, st.paused, st.service.installed, theme(), st.auth]);
+  if (now === headerShown) return;
+  headerShown = now;
   mount($('machine'),
     h('div', { class: 'host' }, st.hostname),
     h('div', { class: 'where' }, osName(st.os) + ' · ' + st.arch + (st.paused ? ' · Paused' : '') + (st.service.installed ? '' : ' · Not started at login')));
@@ -116,6 +122,7 @@ function renderHeader() {
 
 function accountLine() {
   const a = S.state.auth;
+  if (a.waiting) return [h('span', { class: 'login', title: a.error }, 'Waiting for GitHub')];
   if (!a.signed_in) return [h('button', { class: 'btn primary', onclick: signIn }, 'Sign in')];
   return [a.avatar ? h('img', { class: 'avatar', src: a.avatar + (a.avatar.includes('?') ? '&' : '?') + 's=56', alt: '' }) : null, h('span', { class: 'login' }, a.login)];
 }

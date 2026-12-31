@@ -32,6 +32,7 @@ const { open, sleep, log } = require('./lib');
   const card = `#tab-machine .machine-card[data-machine="${id}"]`;
   await page.click(`#tab-machines .machine-row[data-machine="${id}"]`);
   await t.waitFor('page of the member', () => page.$(card), 30);
+  await sleep(1500); // opening it reads the machines again and redraws once
   await t.click(card, 'Pause machine');
   await t.waitFor('member shows Resume machine', async () => !!(await t.button(await page.$(card), 'Resume machine')), 30);
   await sleep(1500);
