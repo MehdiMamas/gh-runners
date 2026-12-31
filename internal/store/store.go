@@ -196,6 +196,10 @@ func Save(r Runner) error {
 // Load reads one runner by id.
 func Load(id string) (Runner, error) {
 	var r Runner
+	// The id can come from another machine: only a plain folder name is one.
+	if id == "" || id == "." || !filepath.IsLocal(id) || strings.ContainsAny(id, `/\:`) {
+		return r, fmt.Errorf("no runner %q: %w", id, os.ErrNotExist)
+	}
 	err := readJSON(filepath.Join(RunnersDir(), id, metaFile), &r)
 	if err == nil {
 		r.ID = id

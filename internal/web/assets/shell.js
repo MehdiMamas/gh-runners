@@ -10,17 +10,17 @@ const PAGES = {
   add: { draw: () => renderAdd(), title: () => (S.add && S.add.another ? 'Add another runner' : S.add && S.add.names.length > 1 ? 'Add runners' : 'Add a runner'), parent: 'repos' },
   ready: { draw: () => renderReady(), title: () => (S.ready && S.ready.ok ? S.ready.where + ' is ready' : 'Setting up the runner'), sub: () => (S.ready ? S.ready.name : ''), parent: 'repos' },
   machines: { draw: () => renderMachines(), title: 'Machines', sub: 'Your computers and the runners on them.', open: () => { loadFleet(); loadRemote(); } },
-  machine: { draw: () => renderMachine(), title: () => 'Runners on ' + (S.state ? S.state.hostname : 'this computer'), parent: 'machines', open: () => loadRemote() },
+  machine: { draw: () => renderMachine(), title: () => 'Runners on ' + (S.arg ? (shownMachine() ? machineName(shownMachine()) : 'another computer') : S.state ? S.state.hostname : 'this computer'), parent: 'machines', open: () => { loadRemote(); loadMachineGh(); } },
   ci: { draw: () => renderCI(), title: 'Local CI', sub: 'Test pull requests on your own computers, without adding a runner.', open: () => loadCI() },
-  activity: { draw: () => renderActivity(false), title: 'Activity', sub: 'What gh-runners did from this dashboard.', open: () => loadTasks() },
-  automation: { draw: () => renderAutomation(), title: 'Automation', sub: 'Let gh-runners add runners for you.' },
+  activity: { draw: () => renderActivity(false), title: 'Activity', sub: 'What you did from this dashboard, and the Local CI runs.', open: () => { loadTasks(); loadCI(); } },
+  automation: { draw: () => renderAutomation(), open: () => mount(syncPreview), title: 'Automation', sub: 'Let gh-runners add runners for you.' },
   settings: { draw: () => renderSettings(), title: 'Settings', sub: 'How gh-runners works on this computer.', open: () => loadFleet() },
   health: { draw: () => renderHealth(), title: 'Diagnostics', sub: 'What gh-runners checked on this computer.' },
   more: { draw: () => renderMore(), title: 'More' },
 };
 // On a phone these open from More, not from the bar at the bottom.
 const IN_MORE = ['automation', 'settings', 'health'];
-function signedOut() { return !!S.state && !S.state.auth.signed_in; }
+function signedOut() { return !!S.state && !S.state.auth.signed_in && !S.state.auth.waiting; }
 const phone = matchMedia('(max-width: 820px)');
 
 function icon(name) {
@@ -84,7 +84,11 @@ function drawPageHead() {
 
 function startShell() {
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => selectTab(b.dataset.tab));
-  addEventListener('popstate', () => { const p = pageFromHash(); if (p) showPage(...p); });
+  addEventListener('popstate', () => {
+    // Until the first page is up, the start in app.js reads the address itself.
+    const p = S.started && pageFromHash();
+    if (p) showPage(...p);
+  });
   phone.addEventListener('change', () => { if (S.tab === 'more') showPage('more'); else drawPageHead(); });
 }
 
@@ -96,8 +100,14 @@ function nextTheme() {
   renderHeader();
 }
 
+let headerShown = '';
 function renderHeader() {
   const st = S.state;
+  // It is called every few seconds: drawing it again only when something
+  // changed keeps a click on its buttons from landing on a replaced one.
+  const now = JSON.stringify([st.hostname, st.os, st.arch, st.paused, st.service.installed, theme(), st.auth]);
+  if (now === headerShown) return;
+  headerShown = now;
   mount($('machine'),
     h('div', { class: 'host' }, st.hostname),
     h('div', { class: 'where' }, osName(st.os) + ' · ' + st.arch + (st.paused ? ' · Paused' : '') + (st.service.installed ? '' : ' · Not started at login')));
@@ -112,6 +122,7 @@ function renderHeader() {
 
 function accountLine() {
   const a = S.state.auth;
+  if (a.waiting) return [h('span', { class: 'login', title: a.error }, 'Waiting for GitHub')];
   if (!a.signed_in) return [h('button', { class: 'btn primary', onclick: signIn }, 'Sign in')];
   return [a.avatar ? h('img', { class: 'avatar', src: a.avatar + (a.avatar.includes('?') ? '&' : '?') + 's=56', alt: '' }) : null, h('span', { class: 'login' }, a.login)];
 }

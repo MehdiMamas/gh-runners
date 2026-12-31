@@ -55,9 +55,12 @@ async function open(url, out, prefix, width) {
       return null;
     },
     async click(scope, text) {
-      const b = await t.button(scope, text);
-      if (!b) throw new Error(`no button "${text}" in ${typeof scope === 'string' ? scope : 'element'}`);
-      await b.click();
+      for (let tries = 1; ; tries++) {
+        const b = await t.button(scope, text);
+        if (!b) throw new Error(`no button "${text}" in ${typeof scope === 'string' ? scope : 'element'}`);
+        // A redraw can replace the button while Chrome is asked to click it.
+        try { return await b.click(); } catch (e) { if (tries === 3 || !/detached/.test(e.message)) throw e; }
+      }
     },
     // showRepo filters the Repositories tab down to one repository.
     async showRepo(full) {

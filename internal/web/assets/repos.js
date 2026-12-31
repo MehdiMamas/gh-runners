@@ -1,5 +1,5 @@
 'use strict';
-// The Repositories tab, labels and runners found on GitHub or by hand. Loaded before
+// The Repositories page, labels and runners found on GitHub or by hand. Loaded before
 // app.js; it only declares things, which use app.js globals.
 
 // ---------- repositories ----------
@@ -69,18 +69,73 @@ function renderRepos() {
   const allBox = h('input', { type: 'checkbox', title: 'Select all shown', checked: shown.some(addable) && shown.filter(addable).every((r) => S.picked.has(r.full_name)),
     onchange: (e) => { shown.filter(addable).forEach((r) => (e.target.checked ? S.picked.add(r.full_name) : S.picked.delete(r.full_name))); renderRepos(); } });
 
-  const rows = shown.map((r) => repoRow(r, addable(r)));
+  const cols = compared();
+  const rows = shown.map((r) => repoRow(r, addable(r), cols));
   mount(el,
     firstRepoCard(st),
     h('div', { class: 'toolbar' }, search, ownerSel, showSel,
       h('button', { class: 'btn', onclick: () => loadRepos(true), disabled: S.reposLoading }, S.reposLoading ? 'Loading ...' : 'Refresh')),
     foundBanner(), orgHint, bulk,
-    h('div', { class: 'row muted small' }, allBox, `${shown.length} of ${repos.length} repositories`, S.repos.fetched ? ' · updated ' + ago(S.repos.fetched) : ''),
-    h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, f.show === 'private' && !q ? 'No private repositories. Choose "All repos" to see public ones.' : 'Nothing matches.')));
+    h('div', { class: 'row muted small list-count' }, allBox, `${shown.length} of ${repos.length} repositories`, S.repos.fetched ? ' · updated ' + ago(S.repos.fetched) : ''),
+    phoneMachinePick(cols),
+    h('div', { class: 'list' + (cols.length > 1 ? ' compare c' + cols.length : '') }, cols.length > 1 && rows.length ? compareHead(cols) : null, rows.length ? rows : h('div', { class: 'empty' }, f.show === 'private' && !q ? 'No private repositories. Choose "All repos" to see public ones.' : 'Nothing matches.')));
   if (prev !== null) { const s = $('repo-q'); s.focus(); s.setSelectionRange(prev, prev); }
 }
 
-function repoRow(r, addable) {
+// ---------- comparing computers ----------
+// compared lists the computers the table has a column for: this one (null)
+// and up to two others. On a phone it is the one picked above the list.
+function compared() {
+  const all = others();
+  if (phone.matches) return [all.find((m) => m.id === S.onlyMachine) || null];
+  const picked = (S.cols || []).map((id) => all.find((m) => m.id === id)).filter(Boolean);
+  return [null, ...picked.concat(all.filter((m) => !picked.includes(m))).slice(0, 2)];
+}
+function others() { return ((S.fleet && S.fleet.machines) || []).filter((m) => m.info && !m.via); }
+
+function phoneMachinePick(cols) {
+  if (!phone.matches || !others().length) return null;
+  return h('label', { class: 'field one-machine' }, 'Computer', h('select', { onchange: (e) => { S.onlyMachine = e.target.value; e.target.blur(); renderRepos(); } },
+    h('option', { value: '', selected: !cols[0] }, S.state.hostname + ' (this computer)'),
+    others().map((m) => h('option', { value: m.id, selected: cols[0] === m }, machineName(m) + (m.online ? '' : ' (offline)')))));
+}
+
+function compareHead(cols) {
+  const all = others();
+  return h('div', { class: 'item head' }, h('span', {}), h('div', {}, 'Repository'),
+    cols.map((m, i) => h('div', { class: 'cell' },
+      !m ? h('b', {}, S.state.hostname)
+        : all.length < 3 ? h('b', {}, machineName(m))
+          : h('select', { 'aria-label': 'Computer in column ' + (i + 1), onchange: (e) => {
+            const ids = cols.slice(1).map((x) => x.id);
+            const was = ids.indexOf(e.target.value);
+            if (was >= 0) ids[was] = m.id;
+            ids[i - 1] = e.target.value; S.cols = ids; e.target.blur(); renderRepos();
+          } }, all.map((x) => h('option', { value: x.id, selected: x === m }, machineName(x)))),
+      h('div', { class: 'muted small' }, osName(m ? m.info.os : S.state.os) + ' · ' + (!m ? 'This computer' : m.online ? 'Linked' : 'Offline')))));
+}
+
+// standing sums up the runners of a repository on one computer.
+function standing(runners, gh) {
+  const busy = runners.some((x) => gh[x.id] === 'busy' || (x.busy && x.state === 'running'));
+  const on = runners.filter((x) => x.state === 'running');
+  const n = runners.length > 1 ? ' · ' + runners.length : '';
+  if (busy) return h('span', { class: 'pill info' }, 'Busy' + n);
+  if (on.some((x) => gh[x.id] === 'offline' || gh[x.id] === 'missing')) return h('span', { class: 'pill warn', title: 'It runs, but GitHub does not see it' }, 'Not online');
+  if (on.length) return h('span', { class: 'pill ok' }, 'Ready' + n);
+  return h('span', { class: 'pill ' + stateClass(runners[0].state) }, stateText(runners[0].state) + n);
+}
+
+// otherCell is what a repository has on another computer.
+function otherCell(m, r) {
+  const theirs = (m.info.runners || []).filter((x) => x.scope.toLowerCase() === r.full_name.toLowerCase());
+  if (!m.online) return h('span', { class: 'muted small', title: 'That computer is not connected now' }, theirs.length ? 'Unknown · had a runner' : 'Unknown');
+  if (theirs.length) return h('button', { class: 'linkbtn', title: 'Open ' + machineName(m), onclick: () => selectTab('machine', m.id) }, standing(theirs, S.mgh[m.id] || {}));
+  if (!r.admin || r.archived) return h('span', { class: 'muted' }, '-');
+  return h('button', { class: 'btn small', 'aria-label': 'Add a runner for ' + r.full_name + ' on ' + machineName(m), onclick: () => openAdd([r.full_name], { machine: m }) }, 'Add');
+}
+
+function repoRow(r, addable, cols) {
   const lrs = localRunners(r);
   const busy = repoBusy(r.full_name);
   const gh = S.ghRunners[r.full_name] || [];
@@ -100,10 +155,9 @@ function repoRow(r, addable) {
   } else if (lrs.length) {
     // Each runner here gets its own row below; this one adds more. Adds
     // queue one after another, so a click while one runs is fine.
-    status = busy ? h('span', { class: 'pill info' }, busyText(busy))
-      : h('span', { class: 'pill plain ok' }, lrs.length === 1 ? '1 runner here' : lrs.length + ' runners here');
+    status = busy ? h('span', { class: 'pill info' }, busyText(busy)) : standing(lrs, S.remote);
     actions = r.admin && !r.archived
-      ? [h('button', { class: 'btn small', title: 'Add one more runner for ' + r.full_name + ', say a light one next to a heavy one', onclick: () => addRepos([r.full_name], true) }, 'Add runner')]
+      ? [h('button', { class: 'btn small', title: 'Add one more runner for ' + r.full_name + ', say a light one next to a heavy one', onclick: () => addRepos([r.full_name], true) }, 'Add another')]
       : [];
   } else if (!r.admin) {
     // No runner can be added without admin rights; Local CI runs the
@@ -116,6 +170,8 @@ function repoRow(r, addable) {
   } else if (!r.archived) {
     actions = [h('button', { class: 'btn primary small', onclick: () => addRepos([r.full_name]) }, 'Add runner')];
   }
+  // In the table the button alone says there is no runner here yet.
+  const hasNone = !lrs.length && !busy && actions.length && !hand && !gh.length;
   const row = h('div', { class: 'item' + (r.archived ? ' dim' : '') + (lrs.length ? ' has-runners' : ''), 'data-repo': r.full_name },
     h('input', { type: 'checkbox', disabled: !addable, checked: S.picked.has(r.full_name), 'aria-label': 'Select ' + r.full_name,
       onchange: (e) => { e.target.checked ? S.picked.add(r.full_name) : S.picked.delete(r.full_name); renderRepos(); } }),
@@ -127,9 +183,10 @@ function repoRow(r, addable) {
         r.fork ? h('span', { class: 'pill plain' }, 'Fork') : null,
         lrs.length && others.length ? h('button', { class: 'linkbtn small', onclick: () => repoRunnersDialog(r.full_name) }, '+' + others.length + ' more on GitHub') : null,
         r.pushed_at ? h('span', { class: 'muted small' }, 'pushed ' + ago(r.pushed_at)) : null)),
-    h('div', { class: 'status' }, status),
-    h('div', { class: 'actions' }, actions));
-  return [row, lrs.map(runnerRow)];
+    cols.length > 1 ? cols.map((m) => h('div', { class: 'cell' }, m ? otherCell(m, r) : [hasNone ? null : status, actions]))
+      : cols[0] ? h('div', { class: 'status' }, otherCell(cols[0], r))
+        : [h('div', { class: 'status' }, status), h('div', { class: 'actions' }, actions)]);
+  return [row, cols[0] ? null : lrs.map(runnerRow)];
 }
 
 // runnerRow is one runner of a repository on this computer, under the

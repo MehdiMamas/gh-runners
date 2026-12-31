@@ -23,6 +23,9 @@ type authCache struct {
 	scopes string
 	err    error
 	gh     *github.Client
+	// waiting means there is a token but GitHub did not say whose it is:
+	// the rate limit is used up or it can't be reached. Not a sign-out.
+	waiting bool
 	// brokered, when set and this machine has a main host, gives a client
 	// whose calls the main host makes, for a machine not signed in itself.
 	brokered func() (*github.Client, string)
@@ -37,8 +40,15 @@ type authView struct {
 	Scopes    string `json:"scopes,omitempty"`
 	Saved     bool   `json:"saved"` // signed in through gh-runners (token file)
 	Error     string `json:"error,omitempty"`
+	Waiting   bool   `json:"waiting,omitempty"` // GitHub can't answer now; signing in again would not help
 	CanDevice bool   `json:"can_device"`
 }
+
+// How long an answer about the sign-in is kept, and a failed one.
+const (
+	authTTL   = 5 * time.Minute
+	authRetry = 20 * time.Second
+)
 
 func (a *authCache) reset() {
 	a.mu.Lock()
@@ -54,16 +64,17 @@ func (a *authCache) get(ctx context.Context) (github.TokenSource, github.User, s
 func (a *authCache) getClient(ctx context.Context) (github.TokenSource, github.User, string, *github.Client, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	ttl := 5 * time.Minute
+	ttl := authTTL
 	if a.err != nil {
-		ttl = 20 * time.Second
+		ttl = authRetry
 	}
 	if !a.at.IsZero() && time.Since(a.at) < ttl {
 		return a.src, a.user, a.scopes, a.gh, a.err
 	}
 	a.at = time.Now()
+	before, user, scopes := a.src, a.user, a.scopes
 	a.src, a.err = github.ResolveToken(store.TokenPath())
-	a.user, a.scopes, a.gh = github.User{}, "", nil
+	a.user, a.scopes, a.gh, a.waiting = github.User{}, "", nil, false
 	if a.err == nil {
 		a.gh = github.New(a.src.Token)
 	} else if a.brokered != nil {
@@ -72,14 +83,21 @@ func (a *authCache) getClient(ctx context.Context) (github.TokenSource, github.U
 		}
 	}
 	if a.err == nil {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		// The answer is kept for every page, so one that closes must not cancel it.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		a.user, a.scopes, a.err = a.gh.Me(ctx)
-		if a.err != nil {
-			var ae *github.APIError
-			if errors.As(a.err, &ae) && ae.Status == http.StatusUnauthorized {
-				a.err = errors.New("the GitHub token from " + a.src.Source + " is no longer valid; sign in again")
-			}
+		var ae *github.APIError
+		switch {
+		case a.err == nil:
+		case errors.As(a.err, &ae) && ae.Status == http.StatusUnauthorized:
+			a.err = errors.New("the GitHub token from " + a.src.Source + " is no longer valid; sign in again")
+		case user.Login != "" && before == a.src:
+			// Same token as before: still that user. Ask again soon.
+			a.user, a.scopes, a.err = user, scopes, nil
+			a.at = a.at.Add(authTTL * -1).Add(authRetry)
+		default:
+			a.waiting = true
 		}
 	}
 	return a.src, a.user, a.scopes, a.gh, a.err
@@ -93,6 +111,9 @@ func (s *Server) authView(ctx context.Context) authView {
 	}
 	if err != nil {
 		v.Error = err.Error()
+		s.auth.mu.Lock()
+		v.Waiting = s.auth.waiting
+		s.auth.mu.Unlock()
 		return v
 	}
 	v.SignedIn, v.Login, v.Name, v.Avatar, v.Source, v.Scopes = true, user.Login, user.Name, user.AvatarURL, src.Source, scopes

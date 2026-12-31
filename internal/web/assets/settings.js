@@ -3,6 +3,10 @@
 // app.js; it only declares things, which use app.js globals.
 
 // ---------- automation ----------
+// The answer of Preview lives outside the page's own drawing, so the redraw
+// every few seconds keeps it. Opening the page, a save and a sync clear it.
+const syncPreview = document.createElement('div');
+
 function markDirty(card) { card.setAttribute('data-dirty', '1'); }
 
 function renderAutomation() {
@@ -22,14 +26,13 @@ function renderAutomation() {
   // Each card saves its own settings: edits in the other card stay unsaved.
   const save = async (card, msg) => guard(async () => {
     const now = JSON.parse(JSON.stringify(S.state.config));
-    if (card === syncCard) now.sync = cfg.sync; else { now.on_demand = cfg.on_demand; now.max_jobs = cfg.max_jobs; }
+    if (card === syncCard) { now.sync = cfg.sync; mount(syncPreview); } else { now.on_demand = cfg.on_demand; now.max_jobs = cfg.max_jobs; }
     await api('PUT', '/api/config', now);
     card.removeAttribute('data-dirty');
     toast(msg);
     await refreshState();
   });
 
-  const preview = h('div', {});
   mount(syncCard,
     h('div', { class: 'card-head' },
       h('div', {}, h('h2', {}, 'A runner for every repository'), h('p', { class: 'muted' }, 'Adds a runner on this computer to each of your repositories that match the rules below. With auto-sync on, new repositories get one within the interval.')),
@@ -46,20 +49,22 @@ function renderAutomation() {
     h('div', { class: 'row', 'data-gap': '1' },
       h('button', { class: 'btn primary', onclick: () => save(syncCard, 'Sync rules saved') }, 'Save rules'),
       h('button', { class: 'btn', onclick: () => guard(async () => {
-        mount(preview, h('div', { class: 'row muted' }, h('div', { class: 'spinner' }), 'Checking your repositories ...'));
+        mount(syncPreview, h('div', { class: 'row muted' }, h('div', { class: 'spinner' }), 'Checking your repositories ...'));
         const p = await api('POST', '/api/sync/plan', cfg.sync);
-        mount(preview, h('div', { class: 'card' },
-          h('p', {}, p.have + ' already have a runner here.'),
-          p.add.length ? [h('p', {}, h('b', {}, 'Would add ' + p.add.length + ':')), h('div', { class: 'chips' }, p.add.map((n) => h('span', { class: 'chip' }, n)))] : h('p', {}, 'Nothing to add.'),
-          p.prune.length ? [h('p', {}, h('b', {}, 'Would remove ' + p.prune.length + ':')), h('div', { class: 'chips' }, p.prune.map((n) => h('span', { class: 'chip' }, n)))] : null));
+        mount(syncPreview, h('div', { class: 'card' },
+          h('dl', { class: 'counts' }, [['Add', p.add.length, 'ok'], ['Keep', p.have, ''], ['Remove', p.prune.length, p.prune.length ? 'bad' : '']].map(([t, n, c]) => h('div', { class: c }, h('dt', {}, t), h('dd', {}, String(n))))),
+          p.add.length ? [h('p', {}, h('b', {}, 'Would add ' + p.add.length + ':')), h('div', { class: 'chips' }, p.add.map((n) => h('span', { class: 'chip' }, n)))] : null,
+          p.prune.length ? [h('p', {}, h('b', {}, 'Would remove ' + p.prune.length + ':')), h('div', { class: 'chips' }, p.prune.map((n) => h('span', { class: 'chip' }, n)))] : null,
+          h('p', { class: 'muted small' }, 'Nothing is saved or changed yet.')));
       }) }, 'Preview'),
       h('button', { class: 'btn', onclick: () => guard(async () => {
         if (syncCard.hasAttribute('data-dirty')) throw new Error('Save the rules first: a sync uses the saved ones.');
+        mount(syncPreview);
         await api('POST', '/api/sync/apply'); loadTasks();
       }) }, 'Sync now'),
       h('span', { class: 'muted small' }, st.last_sync ? 'Last auto-sync check ' + ago(st.last_sync) : ''),
       st.sync_error ? h('span', { class: 'err' }, 'Last sync failed: ' + st.sync_error) : null),
-    preview);
+    syncPreview);
 
   mount(odCard,
     h('div', { class: 'card-head' },
@@ -143,6 +148,7 @@ function renderSettings() {
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: signIn }, 'Sign in with another account'),
           a.saved ? h('button', { class: 'btn danger', onclick: () => guard(async () => { await api('POST', '/api/logout'); S.repos = null; toast('Signed out'); await refreshState(); }) }, 'Sign out') : null),
         !a.saved ? h('p', { class: 'muted small' }, 'This token comes from ' + a.source + '. Signing in here takes priority over it.') : null]
+      : a.waiting ? [h('p', {}, 'Waiting for GitHub: ' + a.error + '.'), h('p', { class: 'muted small' }, 'You don\'t need to sign in again.')]
       : [h('p', {}, 'Not signed in.'), a.error ? h('p', { class: 'muted small' }, a.error) : null, h('button', { class: 'btn primary', onclick: signIn }, 'Sign in to GitHub')]);
 
   const folder = h('div', { class: 'card' },
@@ -228,7 +234,7 @@ function hostCard() {
   }
   return h('div', { class: 'card', id: 'host-card' },
     h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, 'Main host'),
-      h('p', { class: 'muted' }, 'One main host controls the runners on your other PCs: they connect to it, and you manage them all from its Machines tab. Turning it on opens TLS port ' + f.port + ' on this computer\'s network.')),
+      h('p', { class: 'muted' }, 'One main host controls the runners on your other PCs: they connect to it, and you manage them all from its Machines page. Turning it on opens TLS port ' + f.port + ' on this computer\'s network.')),
       f.main_host ? h('span', { class: 'pill ' + (f.listening ? 'ok' : 'bad') }, f.listening ? 'Listening' : 'Not listening') : null),
     f.main_host ? h('dl', { class: 'kv' }, h('dt', {}, 'Port'), h('dd', {}, String(f.port)), h('dt', {}, 'Machines'), h('dd', {}, String((f.machines || []).length))) : null,
     f.error ? h('p', { class: 'err' }, f.error) : null,

@@ -13,7 +13,17 @@ function stepsRow(now) {
 
 const TRUST = 'Jobs can read and change the files you can.';
 
+// waitingForGitHub is shown instead of a sign-in when there is one, but GitHub
+// can't answer now: signing in again would not help.
+function waitingForGitHub(st) {
+  return h('div', { class: 'card' },
+    h('h2', {}, 'Waiting for GitHub'),
+    h('p', {}, st.auth.error + '.'),
+    h('p', { class: 'muted' }, 'You don\'t need to sign in again. This page keeps trying, and the runners you have keep running.'));
+}
+
 function welcome(st) {
+  if (st.auth.waiting) return waitingForGitHub(st);
   return h('div', { class: 'card welcome' },
     stepsRow(0),
     h('p', { class: 'lead' }, 'Your workflows run on this computer instead of on GitHub\'s, so they cost no minutes. You sign in, pick a repository, and gh-runners sets up the runner and keeps it going.'),

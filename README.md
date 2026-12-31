@@ -6,7 +6,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17248/badge)](https://www.bestpractices.dev/projects/17248)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MehdiMamas/gh-runners/badge)](https://scorecard.dev/viewer/?uri=github.com/MehdiMamas/gh-runners)
 
-![The gh-runners dashboard: repositories, adding a runner, this machine and your other machines](docs/images/demo.gif)
+![The gh-runners dashboard: repositories on two computers, adding a runner, the checklist after it, and your machines](docs/images/demo.gif)
 
 ## Get started
 
