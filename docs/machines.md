@@ -65,9 +65,11 @@ How the PCs talk, in plain words:
 
 ### PCs on the same GitHub account
 
-Sign in to gh-runners with the same GitHub account on two PCs and they find
-each other with no join code. Each one shows the others in its **Machines**
-tab: online with its runners and version, or "Signed in, can't reach it" with
+Sign in to gh-runners with the same GitHub account on two PCs, press **Link this
+computer** on the **Machines** page of each (or run `gh-runners link on`), and
+they find each other with no join code. Signing in alone links nothing. PCs
+that were linked before this question existed stay linked. Each one shows the
+others in its Machines page: online with its runners and version, or "Signed in, can't reach it" with
 the reason. The controls you use on this PC (start, stop, add, remove runners,
 update, pause) work on the other PC too.
 
@@ -92,8 +94,11 @@ update, pause) work on the other PC too.
 - **To go direct,** install Tailscale on both PCs. On a plain local
   network, also set `"fleet_lan": true` (see [Listen addresses](#listen-addresses))
   and allow TCP port 47323 in the firewall.
-- **Control switch.** **Let my other PCs control this one** (config
-  `allow_control`, on by default) in the Machines tab. Off, other PCs still see
+- **Unlinking.** **Unlink this computer** or `gh-runners link off` takes the PC
+  out of the list and closes its links. Its runners keep running.
+- **Control switch.** You choose it when you link (`gh-runners link on --control`
+  in a terminal) and can change it any time with **Let my other PCs control
+  this one** on the Machines page (config `allow_control`). Off, other PCs still see
   this one but their calls are refused. They can only do what the main host
   can: runners and updates, never sign-in, settings or files.
 - The port is shared with the main host mode above, so a PC that is a main host

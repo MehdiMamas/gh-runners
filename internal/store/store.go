@@ -303,6 +303,9 @@ type Config struct {
 	// AllowControl lets the other PCs signed in to the same GitHub account
 	// start, stop and change runners here; unset means yes.
 	AllowControl *bool `json:"allow_control,omitempty"`
+	// LinkMachines links this computer with the others signed in to the same
+	// GitHub account. Unset means nobody answered yet (see Linked).
+	LinkMachines *bool `json:"link_machines,omitempty"`
 	// CI is the local CI setting per "owner/repo" (see `gh-runners ci`).
 	CI map[string]CIRepo `json:"ci,omitempty"`
 	// CIEmulator lets this machine run the jobs that start the Firebase
@@ -357,6 +360,17 @@ type CIRepo struct {
 // AllowControlOn reports whether this machine's other PCs on the same
 // GitHub account may control it.
 func (c Config) AllowControlOn() bool { return c.AllowControl == nil || *c.AllowControl }
+
+// Linked reports whether this computer links with the account's other ones,
+// and whether anybody decided that. Up to v0.7.62 signing in was enough to
+// link: a computer that did has a certificate for it and stays linked.
+func (c Config) Linked() (on, decided bool) {
+	if c.LinkMachines != nil {
+		return *c.LinkMachines, true
+	}
+	_, err := os.Stat(filepath.Join(FleetDir(), "peer-cert.pem"))
+	return err == nil, err == nil
+}
 
 // DockerPruneOn reports whether the daemon deletes old Docker data here.
 func (c Config) DockerPruneOn() bool { return c.DockerPrune != nil && *c.DockerPrune }

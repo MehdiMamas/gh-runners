@@ -35,6 +35,12 @@ those jobs this machine would take, and preselects the most used set. Labels of
 any runner, here or on another machine, can be changed later with **Edit
 labels**; the change goes straight to GitHub, no re-registration.
 
+**Before it is added** the page says what changes on the computer, and asks two
+things: whether gh-runners starts when you sign in (only if it doesn't yet), and
+for a public repo whether you accept that strangers' pull requests can run code
+there. A checklist then follows the runner until GitHub sees it online and gives
+you the `runs-on:` line to use.
+
 **Several at once.** Click **Add runner** on as many repos as you like, or tick
 them and add them together. Each repo is queued; its row says *Queued* or
 *Adding…* and can't be added twice, and work on different repos runs side by

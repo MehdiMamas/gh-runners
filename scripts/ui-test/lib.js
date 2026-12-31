@@ -72,25 +72,28 @@ async function open(url, out, prefix, width) {
     repoRow: (full) => page.evaluateHandle((full) => document.querySelector(`#tab-repos .item[data-repo="${CSS.escape(full)}"]`), full).then((h) => h.asElement()),
     // runnerRow is the row of one local runner under its repository.
     runnerRow: (id) => page.$(`#tab-repos .item.sub[data-runner="${id}"]`),
+    // addPage waits until the Add page has read the workflows.
+    addPage: () => t.waitFor('Add page', () => page.evaluate(() => { const x = document.querySelector('#tab-add').innerText; return /What changes on/.test(x) && !/Reading the workflows/.test(x); }), 30),
     // addRunner clicks Add runner on a repository, sets labels (and a name
-    // if given) in the dialog and confirms.
+    // if given) on the Add page and confirms. It does not touch startup.
     async addRunner(full, labels, name) {
       const row = await t.waitFor('row of ' + full, () => t.repoRow(full), 30);
       await t.click(row, 'Add runner');
-      await t.waitFor('labels dialog', () => page.evaluate(() => /Labels of the new runner/.test(document.querySelector('#dialog')?.innerText || '')), 30);
-      // Start from no labels: the dialog preselects what workflows ask for.
+      await t.addPage();
+      // Start from no labels: the page preselects what workflows ask for.
       for (;;) {
-        const x = await page.$('#dialog .stack .chip.custom button.x');
+        const x = await page.$('#tab-add .stack .chip.custom button.x');
         if (!x) break;
         await x.click();
       }
       if (labels.length) {
-        await page.type('#dialog input[aria-label="New label"]', labels.join(', '));
+        await page.type('#tab-add input[aria-label="New label"]', labels.join(', '));
         await page.keyboard.press('Enter');
       }
-      if (name) await page.type('#dialog input[aria-label="Runner name"]', name);
+      if (name) await page.type('#tab-add input[aria-label="Runner name"]', name);
       await sleep(200);
-      await t.click('#dialog .dlg-foot', 'Add runner');
+      await (await page.$('#tab-add .action-bar .primary')).click();
+      await sleep(500);
     },
     async done() {
       log('console errors:', errors.length ? '\n' + errors.join('\n') : 'none');

@@ -14,7 +14,7 @@ const maxLines = 800
 // bigFiles are the files that were already over the cap when it was set.
 // Each may shrink but must not grow past its recorded size.
 var bigFiles = map[string]int{
-	"internal/cli/commands.go": 890,
+	"internal/cli/commands.go": 858,
 	"internal/fleet/peer.go":   942,
 }
 

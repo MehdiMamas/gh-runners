@@ -19,6 +19,10 @@ const S = {
   mgh: {}, // machine id -> runner id -> state GitHub reports, for that machine's runners
   mwatch: new Set(), // "machine:task" pairs being followed
   ci: null, // GET /api/ci: Local CI settings and recent runs
+  arg: '', // what the open page is about, from the address: #/add/<this>
+  linkControl: false, // the tick on the card that asks about linking
+  add: null, // what the Add page adds: { names, another, machine }
+  ready: null, // what the checklist follows: { name, machine, had, task }
   ciPick: '', // the repository picked on the Local CI page
 };
 
@@ -268,6 +272,7 @@ function render() {
   if (!S.state) return;
   renderHeader();
   renderBanner();
+  if (S.tab === 'repos') drawPageHead(); // its title depends on the sign-in
   const jobs = (S.state.ci_active || []).length;
   $('count-ci').textContent = jobs ? String(jobs) : '';
   redraw('repos');
@@ -284,7 +289,7 @@ function renderBanner() {
   if (st.auth.error && st.auth.saved) {
     items.push(h('div', { class: 'notice bad' }, h('div', { class: 'grow' }, st.auth.error), h('button', { class: 'btn', onclick: signIn }, 'Sign in again')));
   }
-  if (!st.service.installed && st.runners.length) {
+  if (!st.service.installed && st.runners.length && S.tab !== 'ready') { // the checklist has its own line for it
     items.push(h('div', { class: 'notice' },
       h('div', { class: 'grow' }, h('b', {}, 'Runners stop when you restart this computer. '), 'Turn on "Start at login" to keep them running.'),
       h('button', { class: 'btn primary', onclick: () => serviceAction('install') }, 'Start at login')));
@@ -325,7 +330,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await refreshState();
   await loadTasks();
   await loadFleet();
-  showPage(pageFromHash() || lastPage());
+  showPage(...(pageFromHash() || [lastPage()]));
   loadFound(false);
   setInterval(() => { if (!document.hidden) refreshState(); }, 3000);
   setInterval(() => { if (!document.hidden || S.tasks.some((t) => t.state === 'running')) loadTasks(); }, 1500);

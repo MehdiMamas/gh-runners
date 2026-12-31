@@ -28,8 +28,8 @@ let added = null; // the runner the test added
   await t.waitFor('card of ' + id, () => page.$(card), 30);
   await t.shot('0-machines');
 
-  // 1. Add runner: pick the repository, then the labels dialog must open
-  // and its Add runner must send the add.
+  // 1. Add runner: pick the repository, then the Add page must open for that
+  // machine and its button must send the add.
   await t.click(card, 'Add runner');
   await t.waitFor('repository picker', async () => /Pick a repository/.test(await dialogText()), 30);
   await page.type('#dialog input[aria-label="Filter repositories"]', repo.split('/')[1]);
@@ -38,24 +38,23 @@ let added = null; // the runner the test added
   const pick = (await t.button(item, 'Add another')) || (await t.button(item, 'Add runner'));
   await pick.click();
   await sleep(300);
-  if (/public repository/.test(await dialogText())) await t.click('#dialog .dlg-foot', 'Add anyway');
-  await t.waitFor('labels dialog', async () => /Labels of the new runner/.test(await dialogText()), 30);
-  await sleep(500); // the picker's close event has come by now: the labels dialog must still be open
-  if (!/Labels of the new runner/.test(await dialogText())) throw new Error('the labels dialog closed on its own');
+  await t.addPage();
+  if (!(await page.evaluate(() => location.hash)).endsWith('/on/' + id)) throw new Error('the Add page is not about ' + id);
   for (;;) {
-    const x = await page.$('#dialog .stack .chip.custom button.x');
+    const x = await page.$('#tab-add .stack .chip.custom button.x');
     if (!x) break;
     await x.click();
   }
-  if (await page.$('#dialog input[aria-label="Runner name"]')) await page.type('#dialog input[aria-label="Runner name"]', name);
-  await t.shot('1-labels');
-  await t.click('#dialog .dlg-foot', 'Add runner');
-  log('clicked Add runner for', name);
-  // The bug this guards: the click did nothing, no error, the dialog stayed.
-  await t.waitFor('labels dialog closed by Add runner', async () => !/Labels of the new runner/.test(await dialogText()), 10);
+  await page.type('#tab-add input[aria-label="Runner name"]', name);
+  await t.shot('1-add');
+  await (await page.$('#tab-add .action-bar .primary')).click();
+  log('clicked Add for', name);
+  await t.waitFor('checklist', async () => (await page.evaluate(() => location.hash)).startsWith('#/ready/'), 10);
   let r = await t.waitFor('runner running there', async () => { const x = await mine(); return x && x.state === 'running' ? x : null; }, 600);
   added = r.id;
   log('runner', r.id);
+  await t.waitFor('checklist says ready', () => page.evaluate(() => /is ready/.test(document.querySelector('h1').innerText)), 90);
+  await t.tab('machines');
   await t.waitFor('its row on the card', row, 60);
   await t.shot('2-added');
 

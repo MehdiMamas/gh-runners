@@ -84,6 +84,7 @@ type Daemon struct {
 	healthSeen  map[string]string    // runner id -> note already logged
 
 	updateNow chan struct{}
+	relink    chan struct{}
 	// updateCfg wakes the update loop when settings may have changed.
 	updateCfg chan struct{}
 	upd       control.UpdateState
@@ -121,6 +122,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.started = time.Now()
 	d.reload, d.syncNow = make(chan struct{}, 1), make(chan struct{}, 1)
 	d.updateNow = make(chan struct{}, 1)
+	d.relink = make(chan struct{}, 1)
 	d.updateCfg = make(chan struct{}, 1)
 	d.jit = newJITManager(d)
 	d.paused.Store(store.IsPaused())
@@ -202,6 +204,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		WakeJIT:     d.jit.wake,
 		ResetClient: d.resetClient,
 		UpdateNow:   func() { nudge(d.updateNow) },
+		Relink:      func() { nudge(d.relink) },
 		Pause:       d.Pause,
 		Resume:      d.Resume,
 		Log:         d.Log,
@@ -349,6 +352,7 @@ func (d *Daemon) handler(secret string, shutdown context.CancelFunc) http.Handle
 	mux.HandleFunc("POST /reload", auth(func(w http.ResponseWriter, r *http.Request) {
 		nudge(d.reload)
 		nudge(d.updateCfg)
+		nudge(d.relink)
 	}))
 	mux.HandleFunc("POST /sync", auth(func(w http.ResponseWriter, r *http.Request) {
 		nudge(d.syncNow)
@@ -611,29 +615,6 @@ func (d *Daemon) localClient() (*github.Client, error) {
 		return nil, errors.New("not signed in to GitHub on this machine")
 	}
 	return c, nil
-}
-
-// peerLoop keeps the account machines (see fleet.Peers) running exactly
-// while this machine is signed in to GitHub itself.
-func (d *Daemon) peerLoop(ctx context.Context) {
-	t := time.NewTicker(10 * time.Second)
-	defer t.Stop()
-	last := ""
-	for {
-		if _, err := d.localClient(); err == nil {
-			if err := d.peers.Start(ctx); err != nil && err.Error() != last {
-				d.Log.Printf("account machines: %v", err)
-				last = err.Error()
-			}
-		} else {
-			d.peers.Stop()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
 }
 
 // hostToken is the token the main host makes members' GitHub calls with.
