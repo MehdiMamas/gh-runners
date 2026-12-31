@@ -124,17 +124,29 @@ func Add(ctx context.Context, c *github.Client, scope github.Scope, o AddOptions
 	}
 	base := store.IDFor(kind, scope.Owner, scope.Repo)
 	fresh := false // the folder was claimed for this runner: delete it if Add fails
+	noReplace := false // registering must not take over a name that is not this copy's
 	if o.Another && len(local) > 0 {
 		if r.ID, r.Name, err = claimAnother(ctx, c, scope, base, o, r.Name, local, log); err != nil {
 			return store.Runner{}, err
 		}
 		fresh = true
+		noReplace = !o.Force
 	} else {
 		existing, ok, err := addTarget(scope, local, o)
 		if err != nil {
 			return existing, err
 		}
 		r.ID = base
+		if !ok {
+			// No runner for this scope on this copy yet. The machine name
+			// may already be registered by another copy (the same PC in
+			// Windows and in WSL): pick a free name instead of replacing
+			// that registration, and never replace one we could not see.
+			if r.Name, err = firstName(ctx, c, scope, o, r.Name, log); err != nil {
+				return store.Runner{}, err
+			}
+			noReplace = !o.Force
+		}
 		if ok {
 			r.ID = existing.ID
 			if o.Name == "" {
@@ -184,9 +196,10 @@ func Add(ctx context.Context, c *github.Client, scope github.Scope, o AddOptions
 	fmt.Fprintf(log, "Registering %q with %s ...\n", r.Name, scope.URL())
 	if err := runner.Configure(ctx, r.Dir(), runner.ConfigureOptions{
 		URL: scope.URL(), Token: token, Name: r.Name, Labels: r.Labels, Group: r.Group,
-		// One more runner must never take over a registration of the same
-		// name (another machine's, or one GitHub lists but we could not see).
-		NoReplace: fresh && !o.Force,
+		// A runner that is not this copy's must never take over a
+		// registration of the same name (another copy's, or one GitHub
+		// lists but we could not see).
+		NoReplace: noReplace,
 	}, log); err != nil {
 		return store.Runner{}, err
 	}
@@ -223,6 +236,47 @@ func addTarget(scope github.Scope, local []store.Runner, o AddOptions) (store.Ru
 		return store.Runner{}, false, fmt.Errorf("%s has %d runners here (%s); pick one with --runner", scope, len(local), runnerNames(local))
 	}
 	return local[0], true, nil
+}
+
+// firstName picks the name for a scope's first runner on this copy. A name
+// GitHub already lists belongs to another copy (or a registration this copy
+// lost track of), so an automatic name moves to the next free one and a
+// picked name stops with a clear message. Force takes the name over, as
+// re-adding a runner this copy already has does. When GitHub cannot be
+// listed the name stands and Add registers with NoReplace, so the config
+// script refuses a taken name instead of replacing it.
+func firstName(ctx context.Context, c *github.Client, scope github.Scope, o AddOptions, name string, log io.Writer) (string, error) {
+	if o.Force || o.RegistrationToken != "" {
+		return name, nil
+	}
+	remote := map[string]bool{}
+	list, err := c.ListRunners(ctx, scope)
+	if err != nil {
+		fmt.Fprintf(log, "Could not list the runners of %s on GitHub (%v); registering %q without replacing any runner of that name.\n", scope, err, name)
+		return name, nil
+	}
+	for _, gr := range list {
+		remote[strings.ToLower(gr.Name)] = true
+	}
+	if o.Name != "" {
+		if remote[strings.ToLower(name)] {
+			return "", fmt.Errorf("a runner named %q is already registered to %s; pick another name (or --force to take over that registration)", name, scope)
+		}
+		return name, nil
+	}
+	for n := 1; n <= 100; n++ {
+		cand := name
+		if n > 1 {
+			cand = fmt.Sprintf("%s-%d", name, n)
+		}
+		if !remote[strings.ToLower(cand)] {
+			if cand != name {
+				fmt.Fprintf(log, "%s already has a runner named %q on GitHub, and it is not on this copy; registering this one as %q instead.\n", scope, name, cand)
+			}
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("could not find a free runner name for %s; pick one with --name", scope)
 }
 
 // claimAnother names one more runner for a scope and claims its folder,
