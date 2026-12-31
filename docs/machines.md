@@ -23,7 +23,7 @@ It installs gh-runners (or updates it), runs `gh-runners join <code>`, starts
 the background service at login and connects to the main host. On a PC that
 already has gh-runners, `gh-runners join <code>` alone does the same.
 
-The Machines tab lists the main host first, then every PC that joined it:
+The Machines page lists the main host first, then every PC that joined it. Click one to open its page:
 online or offline (and when it was last seen), which runners are running a
 job, its gh-runners version, OS and runners. For each one you can **Add
 runner** (repo, heavy/light and your own labels), **Edit labels**,
@@ -140,7 +140,7 @@ can resume it.
   `gh-runners pause` / `gh-runners resume`. It works when you are not joined
   to a main host and when the host is unreachable.
 - **From the main host:** **Pause machine** / **Resume machine** on a machine
-  in the Machines tab, including the host itself.
+  on the Machines page, including the host itself.
 - **Resume** starts exactly the runners that were running before; one you
   stopped by hand stays stopped.
 - The pause is kept across restarts, sleep and reboots until you resume.

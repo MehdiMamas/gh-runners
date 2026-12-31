@@ -20,6 +20,8 @@ const S = {
   mwatch: new Set(), // "machine:task" pairs being followed
   ci: null, // GET /api/ci: Local CI settings and recent runs
   arg: '', // what the open page is about, from the address: #/add/<this>
+  cols: null, // ids of the other computers in the Repositories table
+  onlyMachine: '', // on a phone, the one computer the list is about
   linkControl: false, // the tick on the card that asks about linking
   add: null, // what the Add page adds: { names, another, machine }
   ready: null, // what the checklist follows: { name, machine, had, task }
@@ -239,6 +241,7 @@ async function loadCI() {
 async function loadRemote() {
   if (!S.state || !S.state.auth.signed_in || !S.state.runners.length) return;
   try { S.remote = await api('GET', '/api/github-runners'); } catch { /* shown as unknown */ }
+  redraw('repos');
   redraw('machine');
   redraw('machines');
 }
@@ -306,14 +309,20 @@ function renderBanner() {
 function renderActivity(full) {
   const el = $('tab-activity');
   const open = new Set([...el.querySelectorAll('details[open]')].map((d) => d.dataset.id));
-  const tasks = S.tasks.map((t) => h('details', { class: 'task', 'data-id': String(t.id), open: open.has(String(t.id)) || t.state === 'running' },
+  // One list, newest first: what was done from here, and the Local CI runs.
+  // A run that is still a task here shows once, as the task.
+  const tasks = S.tasks.map((t) => ({ at: t.created, el: h('details', { class: 'task', 'data-id': String(t.id), open: open.has(String(t.id)) || t.state === 'running' },
     h('summary', {}, t.state === 'running' || t.state === 'queued' ? h('div', { class: 'spinner' }) : h('span', { class: 'pill ' + (t.state === 'done' ? 'ok' : 'bad') }, t.state === 'done' ? 'Done' : 'Failed'),
       h('b', { class: 'grow' }, t.title), h('span', { class: 'muted small' }, ago(t.created))),
     t.error ? h('p', { class: 'err' }, t.error) : null,
-    h('pre', { class: 'log' }, t.log || '...')));
+    h('pre', { class: 'log' }, t.log || '...')) }));
+  const runs = ((S.ci && S.ci.runs) || []).slice(0, 40).filter((r) => !S.tasks.some((t) => t.title.startsWith('Local CI: ' + r.repo + ' #' + r.pr) && Math.abs(new Date(t.created) - new Date(r.started)) < 120000))
+    .map((r) => ({ at: r.started, el: h('div', { class: 'task run' }, ciRunPill(r), h('b', { class: 'grow' }, 'Local CI: ' + r.repo + ' #' + r.pr + (r.dry_run ? ' (dry run)' : '')),
+      h('span', { class: 'muted small' }, ago(r.ended || r.started)), h('button', { class: 'btn small', onclick: () => ciRunDetails(r, null) }, 'Details')) }));
+  const all = tasks.concat(runs).sort((a, b) => new Date(b.at) - new Date(a.at)).map((x) => x.el);
   mount(el,
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, 'Tasks')), h('button', { class: 'btn', onclick: () => showLog(null) }, 'Background service log')),
-      tasks.length ? tasks : h('p', { class: 'muted' }, 'Nothing yet. Adding and removing runners shows up here.')));
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, 'Latest first')), h('button', { class: 'btn', onclick: () => showLog(null) }, 'Background service log')),
+      all.length ? all : h('p', { class: 'muted' }, 'Nothing yet. Adding and removing runners and Local CI runs show up here.')));
   if (full) loadTasks();
 }
 
@@ -330,11 +339,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   await refreshState();
   await loadTasks();
   await loadFleet();
+  S.started = true;
   showPage(...(pageFromHash() || [lastPage()]));
   loadFound(false);
   setInterval(() => { if (!document.hidden) refreshState(); }, 3000);
   setInterval(() => { if (!document.hidden || S.tasks.some((t) => t.state === 'running')) loadTasks(); }, 1500);
-  setInterval(() => { if (!document.hidden && S.tab === 'machine') loadRemote(); }, 15000);
-  setInterval(() => { if (!document.hidden && (S.tab === 'machines' || S.tab === 'settings')) loadFleet(); }, 10000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshState(); loadTasks(); if (S.tab === 'machines' || S.tab === 'settings') loadFleet(); } });
+  setInterval(() => { if (!document.hidden && (S.tab === 'machine' || S.tab === 'repos')) loadRemote(); }, 15000);
+  setInterval(() => { if (!document.hidden && ['machines', 'machine', 'settings', 'repos'].includes(S.tab)) loadFleet(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshState(); loadTasks(); if (['machines', 'machine', 'settings', 'repos'].includes(S.tab)) loadFleet(); } });
 });

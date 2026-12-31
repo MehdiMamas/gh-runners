@@ -16,10 +16,10 @@ manages it.
 
 | Page | What you do there |
 | --- | --- |
-| Repositories | Every repo you can reach, filter by owner and name, **Add runner** on one or tick several and add them all. Each repo shows the runners GitHub already has for it (from any machine) and their labels, and under it one row per runner on this machine with its labels, **Stop**/**Start**, **Restart**, **Logs**, **Edit labels** and **Remove**. Public repos ask first. |
+| Repositories | Every repo you can reach, filter by owner and name, **Add runner** on one or tick several and add them all. Each repo shows the runners GitHub already has for it (from any machine) and their labels, and under it one row per runner on this machine with its labels, **Stop**/**Start**, **Restart**, **Logs**, **Edit labels** and **Remove**. With more than one computer the list becomes a table with a column for each (up to three at once; pick which in the column titles, or above the list on a phone). Public repos ask first. |
 | Machines | This computer and your other ones (see [Machines](machines.md)): online or not, version, OS and runners, with the same actions as here. **Manage runners** opens the runners of this computer: each runner: state on this computer and on GitHub, labels (**Edit labels**), a `runs-on:` line to copy, **Stop**, **Start**, **Restart**, **Logs**, **Remove**. Installed a tool (Swift, an SDK) after a runner started? **Restart** it: on Windows every runner start reads PATH and the other variables afresh from the registry, so jobs see the new tool. Windows runners also get what a GitHub-hosted Windows image has: Git's `bash`, `gh` and `node` (when installed) on PATH, and PowerShell step scripts allowed to run. |
 | Local CI | Test a pull request on your own computers (see [Local CI](local-ci.md)): what runs now, the repositories it watches, the last runs. |
-| Activity | What the dashboard did, with the output of each step, and the service log. |
+| Activity | One list, latest first: what the dashboard did, with the output of each step, and the Local CI runs. The service log is here too. |
 | Automation | A runner for every repo that matches your rules (with preview), or on-demand runners. |
 | Settings | GitHub account (sign in, switch, sign out), the **runners folder** (pick any folder or disk; existing runners are moved there), runner name and labels, start at login, **Main host**. |
 | Diagnostics | The same checks as `gh-runners doctor`. |

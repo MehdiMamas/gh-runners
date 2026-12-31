@@ -49,9 +49,10 @@ function renderAutomation() {
         mount(preview, h('div', { class: 'row muted' }, h('div', { class: 'spinner' }), 'Checking your repositories ...'));
         const p = await api('POST', '/api/sync/plan', cfg.sync);
         mount(preview, h('div', { class: 'card' },
-          h('p', {}, p.have + ' already have a runner here.'),
-          p.add.length ? [h('p', {}, h('b', {}, 'Would add ' + p.add.length + ':')), h('div', { class: 'chips' }, p.add.map((n) => h('span', { class: 'chip' }, n)))] : h('p', {}, 'Nothing to add.'),
-          p.prune.length ? [h('p', {}, h('b', {}, 'Would remove ' + p.prune.length + ':')), h('div', { class: 'chips' }, p.prune.map((n) => h('span', { class: 'chip' }, n)))] : null));
+          h('dl', { class: 'counts' }, [['Add', p.add.length, 'ok'], ['Keep', p.have, ''], ['Remove', p.prune.length, p.prune.length ? 'bad' : '']].map(([t, n, c]) => h('div', { class: c }, h('dt', {}, t), h('dd', {}, String(n))))),
+          p.add.length ? [h('p', {}, h('b', {}, 'Would add ' + p.add.length + ':')), h('div', { class: 'chips' }, p.add.map((n) => h('span', { class: 'chip' }, n)))] : null,
+          p.prune.length ? [h('p', {}, h('b', {}, 'Would remove ' + p.prune.length + ':')), h('div', { class: 'chips' }, p.prune.map((n) => h('span', { class: 'chip' }, n)))] : null,
+          h('p', { class: 'muted small' }, 'Nothing is saved or changed yet.')));
       }) }, 'Preview'),
       h('button', { class: 'btn', onclick: () => guard(async () => {
         if (syncCard.hasAttribute('data-dirty')) throw new Error('Save the rules first: a sync uses the saved ones.');
@@ -228,7 +229,7 @@ function hostCard() {
   }
   return h('div', { class: 'card', id: 'host-card' },
     h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, 'Main host'),
-      h('p', { class: 'muted' }, 'One main host controls the runners on your other PCs: they connect to it, and you manage them all from its Machines tab. Turning it on opens TLS port ' + f.port + ' on this computer\'s network.')),
+      h('p', { class: 'muted' }, 'One main host controls the runners on your other PCs: they connect to it, and you manage them all from its Machines page. Turning it on opens TLS port ' + f.port + ' on this computer\'s network.')),
       f.main_host ? h('span', { class: 'pill ' + (f.listening ? 'ok' : 'bad') }, f.listening ? 'Listening' : 'Not listening') : null),
     f.main_host ? h('dl', { class: 'kv' }, h('dt', {}, 'Port'), h('dd', {}, String(f.port)), h('dt', {}, 'Machines'), h('dd', {}, String((f.machines || []).length))) : null,
     f.error ? h('p', { class: 'err' }, f.error) : null,

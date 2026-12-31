@@ -10,9 +10,9 @@ const PAGES = {
   add: { draw: () => renderAdd(), title: () => (S.add && S.add.another ? 'Add another runner' : S.add && S.add.names.length > 1 ? 'Add runners' : 'Add a runner'), parent: 'repos' },
   ready: { draw: () => renderReady(), title: () => (S.ready && S.ready.ok ? S.ready.where + ' is ready' : 'Setting up the runner'), sub: () => (S.ready ? S.ready.name : ''), parent: 'repos' },
   machines: { draw: () => renderMachines(), title: 'Machines', sub: 'Your computers and the runners on them.', open: () => { loadFleet(); loadRemote(); } },
-  machine: { draw: () => renderMachine(), title: () => 'Runners on ' + (S.state ? S.state.hostname : 'this computer'), parent: 'machines', open: () => loadRemote() },
+  machine: { draw: () => renderMachine(), title: () => 'Runners on ' + (S.arg ? (shownMachine() ? machineName(shownMachine()) : 'another computer') : S.state ? S.state.hostname : 'this computer'), parent: 'machines', open: () => { loadRemote(); loadMachineGh(); } },
   ci: { draw: () => renderCI(), title: 'Local CI', sub: 'Test pull requests on your own computers, without adding a runner.', open: () => loadCI() },
-  activity: { draw: () => renderActivity(false), title: 'Activity', sub: 'What gh-runners did from this dashboard.', open: () => loadTasks() },
+  activity: { draw: () => renderActivity(false), title: 'Activity', sub: 'What you did from this dashboard, and the Local CI runs.', open: () => { loadTasks(); loadCI(); } },
   automation: { draw: () => renderAutomation(), title: 'Automation', sub: 'Let gh-runners add runners for you.' },
   settings: { draw: () => renderSettings(), title: 'Settings', sub: 'How gh-runners works on this computer.', open: () => loadFleet() },
   health: { draw: () => renderHealth(), title: 'Diagnostics', sub: 'What gh-runners checked on this computer.' },
@@ -84,7 +84,11 @@ function drawPageHead() {
 
 function startShell() {
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => selectTab(b.dataset.tab));
-  addEventListener('popstate', () => { const p = pageFromHash(); if (p) showPage(...p); });
+  addEventListener('popstate', () => {
+    // Until the first page is up, the start in app.js reads the address itself.
+    const p = S.started && pageFromHash();
+    if (p) showPage(...p);
+  });
   phone.addEventListener('change', () => { if (S.tab === 'more') showPage('more'); else drawPageHead(); });
 }
 

@@ -89,7 +89,44 @@ label.check .hint { display: block; color: var(--muted); font-size: 12.5px; }
 .ck.bad .mark { background: var(--bad-soft); color: var(--bad); }
 .ck.wait { color: var(--muted); }
 
+/* the table that compares computers */
+.cell { min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.compare .item { grid-template-columns: 26px minmax(0, 1fr) minmax(190px, 200px) 150px; }
+.compare.c3 .item { grid-template-columns: 26px minmax(0, 1fr) minmax(190px, 200px) 150px 150px; }
+.compare .item.sub { grid-template-columns: 26px minmax(0, 1fr) auto auto; }
+.item.head { background: var(--panel-2); font-size: 13px; }
+.item.head .cell { display: block; }
+.item.head b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.head select { width: 100%; }
+.one-machine { margin-bottom: 12px; }
+.list-count { margin-bottom: 10px; }
+
+/* the list of computers */
+.list + .card { margin-top: 16px; }
+.machine-row {
+  display: grid; grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 20px; align-items: center; gap: 14px;
+  width: 100%; min-height: 76px; padding: 12px 18px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.machine-row:first-child { border-top: 0; }
+.machine-row:hover { background: var(--panel-2); }
+.machine-row > span { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.machine-row .tile { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; background: var(--idle-soft); color: var(--muted); }
+
+.counts { display: flex; gap: 10px; margin: 0 0 12px; }
+.counts div { flex: 1; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.counts dt { color: var(--muted); font-size: 12.5px; }
+.counts dd { margin: 0; font-size: 22px; font-weight: 700; }
+.counts .ok dd { color: var(--ok); }
+.counts .bad dd { color: var(--bad); }
+.task.run { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
 @media (max-width: 820px) {
+  .machine-row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 6px 12px; }
+  .machine-row .tile { grid-row: span 2; }
+  .machine-row .how { align-items: flex-end; }
+  .machine-row .work { grid-column: 2 / 4; flex-direction: row; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+  .machine-row > .icon { display: none; }
   body:not(.locked) { display: block; }
   .side {
     position: fixed; inset: auto 0 0 0; z-index: 10; height: auto; display: block; padding: 4px 6px calc(4px + env(safe-area-inset-bottom));

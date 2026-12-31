@@ -12,7 +12,7 @@ let added = null; // the runner the test added
 (async () => {
   const t = await open(url, out, 'remote');
   const { page } = t;
-  const card = `#tab-machines .machine-card[data-machine="${id}"]`;
+  const card = `#tab-machine .machine-card[data-machine="${id}"]`;
   const dialogText = () => page.evaluate(() => (document.querySelector('#dialog[open]')?.innerText || ''));
   const runners = async () => (await t.get(`/api/machines/${id}/api/state`)).runners || [];
   // mine is the runner this test added: named so when the dialog asks for a
@@ -25,8 +25,10 @@ let added = null; // the runner the test added
 
   before = new Set((await runners()).map((r) => r.id));
   await t.tab('machines');
-  await t.waitFor('card of ' + id, () => page.$(card), 30);
+  await t.waitFor('row of ' + id, () => page.$(`#tab-machines .machine-row[data-machine="${id}"]`), 30);
   await t.shot('0-machines');
+  await page.click(`#tab-machines .machine-row[data-machine="${id}"]`);
+  await t.waitFor('card of ' + id, () => page.$(card), 30);
 
   // 1. Add runner: pick the repository, then the Add page must open for that
   // machine and its button must send the add.
@@ -54,9 +56,13 @@ let added = null; // the runner the test added
   added = r.id;
   log('runner', r.id);
   await t.waitFor('checklist says ready', () => page.evaluate(() => /is ready/.test(document.querySelector('h1').innerText)), 90);
-  await t.tab('machines');
+  await t.tab('machine/' + id);
   await t.waitFor('its row on the card', row, 60);
   await t.shot('2-added');
+  await t.showRepo(repo);
+  await t.waitFor('Repositories shows it', async () => /Ready|Busy/.test(await (await t.repoRow(repo)).evaluate((e) => e.innerText)), 30);
+  await t.shot('2-repos');
+  await t.tab('machine/' + id);
 
   // 2. Stop it, then Run all on the card starts it again.
   await t.click(await row(), 'Stop');

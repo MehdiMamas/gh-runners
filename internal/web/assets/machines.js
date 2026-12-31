@@ -1,5 +1,5 @@
 'use strict';
-// Runners on this machine and the Machines tab. Loaded before
+// Runners on this machine and the Machines page. Loaded before
 // app.js; it only declares things, which use app.js globals.
 
 // ---------- this machine ----------
@@ -97,13 +97,22 @@ function memberNotice() {
   if (!m0 || !m0.joined) return null;
   return h('div', { class: 'notice' }, h('div', { class: 'grow' },
     'This computer is part of ' + (m.host_name || 'a main host') + '\'s fleet' + (m.connected ? '' : ' (not connected right now)') +
-    (m.can_manage ? '. You can manage the fleet from the Machines tab.' : '. Other machines are managed from the main host\'s dashboard; its Machines tab shows this computer too. The main host can allow this computer to manage the fleet.')));
+    (m.can_manage ? '. You can control your other computers from the Machines page.' : '. Other machines are managed from the main host\'s dashboard; its Machines page shows this computer too. The main host can let this computer control the others.')));
 }
+
+// shownMachine is the other machine the page is about (#/machine/<id>), or
+// null for this computer.
+function shownMachine() { return S.arg ? ((S.fleet && S.fleet.machines) || []).find((m) => m.id === S.arg) : null; }
 
 function renderMachine() {
   const el = $('tab-machine');
   const st = S.state;
   if (!st) return;
+  if (S.arg) {
+    const m = shownMachine();
+    mount(el, m ? machineCard(m) : h('div', { class: 'card' }, h('p', {}, S.fleet ? 'This machine is not in your list any more.' : 'Loading ...'), h('button', { class: 'btn', onclick: () => selectTab('machines') }, 'Back to Machines')));
+    return;
+  }
   const cards = st.runners.map((r) => {
     const remote = S.remote[r.id];
     const runsOn = '[self-hosted, ' + (r.labels.find((l) => l !== 'gh-runners') || osName(st.os)) + ']';
@@ -153,8 +162,11 @@ function mbase(m) { return '/api/machines/' + encodeURIComponent(m.id); }
 async function loadFleet() {
   try { S.fleet = await api('GET', '/api/machines'); } catch { return; }
   syncMachinesTab();
+  redraw('repos');
   redraw('machines');
-  if (S.tab === 'machines') loadMachineGh();
+  redraw('machine');
+  if (S.tab === 'machine' && S.arg) drawPageHead(); // the name comes with the list
+  if (['machines', 'machine', 'repos'].includes(S.tab)) loadMachineGh();
 }
 
 // syncMachinesTab shows how many other machines there are next to Machines.
@@ -170,7 +182,9 @@ async function loadMachineGh() {
   await Promise.all(S.fleet.machines.filter((m) => m.online).map(async (m) => {
     try { S.mgh[m.id] = await api('GET', mbase(m) + '/api/github-runners'); } catch { /* shown as unknown */ }
   }));
+  redraw('repos');
   redraw('machines');
+  redraw('machine');
 }
 
 // watchTask follows a task of a machine and reports how it ended.
@@ -204,38 +218,49 @@ function renderMachines() {
   const f = S.fleet;
   if (!st || !f) return;
   const members = f.machines || [];
-  if (!f.main_host && !f.account && f.can_manage) {
-    // A member the main host lets manage the fleet: the host is in the list.
-    mount(el, memberNotice(), members.map(machineCard));
-    return;
-  }
-  const mine = h('div', { class: 'card' },
-    h('div', { class: 'card-head' },
-      h('div', {}, h('div', { class: 'row' }, h('h2', {}, st.hostname), f.main_host && (f.machines || []).some(otherAccountMember) ? h('span', { class: 'pill plain info' }, 'Main host') : null, h('span', { class: 'pill plain' }, 'This computer'), st.paused ? h('span', { class: 'pill warn' }, 'Paused') : null),
-        h('div', { class: 'muted small' }, 'gh-runners ' + st.version + ' · ' + osName(st.os) + ' · ' + st.arch)),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn small', onclick: () => setPaused(null, !st.paused) }, st.paused ? 'Resume machine' : 'Pause machine'),
-        h('button', { class: 'btn', onclick: () => selectTab('machine') }, 'Manage runners'))),
-    st.runners.length ? h('div', { class: 'mrunners' }, st.runners.map((r) => h('div', { class: 'mrunner' },
-      h('div', { class: 'who' }, h('div', { class: 'name' }, r.kind === 'org' ? r.scope + ' (organization)' : who(r)), h('div', { class: 'muted small' }, r.name)),
-      h('div', { class: 'row' }, S.remote[r.id] ? pill(S.remote[r.id]) : null, pill(r.state)))))
-      : h('p', { class: 'muted' }, 'No runners on this computer.'),
-    f.account ? h('div', { class: 'manage-switch' },
-      sw(f.allow_control !== false, (on) => setAllowControl(on), 'Let my other PCs control this one'),
-      h('p', { class: 'muted small' }, 'PCs signed in to the same GitHub account can start, stop and change the runners here. They can do nothing else: no sign-in, settings or files. Off, and they only see this computer.'),
-      f.link === 'on' ? h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: unlink }, 'Unlink this computer')) : null) : null,
-    (st.ci_active || []).length ? [h('h3', {}, 'Local CI running now'), h('div', { class: 'mrunners' }, ciActiveRows(st.ci_active))] : null);
+  const list = h('div', { class: 'list' },
+    machineRow({ name: st.hostname, os: osName(st.os) + ' · ' + st.arch, here: true, main: f.main_host && members.some(otherAccountMember), paused: st.paused,
+      runners: st.runners, gh: S.remote, ci: (st.ci_active || []).length, online: true, open: () => selectTab('machine') }),
+    members.map((m) => machineRow({ id: m.id, name: machineName(m), os: osName((m.info || {}).os) + ((m.info || {}).arch ? ' · ' + m.info.arch : ''), paused: (m.info || {}).paused, inUse: (m.info || {}).in_use,
+      runners: (m.info || {}).runners || [], gh: S.mgh[m.id] || {}, ci: m.info && m.info.ci ? (m.info.ci.active || []).length : 0,
+      online: m.online, peer: m.peer, via: m.via && (m.via_name || m.via), relay: m.relay, seen: m.last_seen, open: () => selectTab('machine', m.id) })));
+  const control = f.account && f.link === 'on' ? h('div', { class: 'card' },
+    h('h2', {}, 'Who can control ' + st.hostname + '?'),
+    sw(f.allow_control !== false, (on) => setAllowControl(on), 'Let my other PCs control this one'),
+    h('p', { class: 'muted small' }, 'PCs signed in to the same GitHub account can start, stop and change the runners here. They can do nothing else: no sign-in, settings or files. Off, and they only see this computer.'),
+    h('div', { class: 'row', 'data-gap': '1' }, h('button', { class: 'btn small', onclick: unlink }, 'Unlink this computer'))) : null;
   mount(el,
     memberNotice(),
     f.main_host && members.length ? h('div', { class: 'toolbar' }, h('div', { class: 'grow' }), h('button', { class: 'btn primary', onclick: addMachine }, 'Add a machine')) : null,
     (f.account_error || f.account_note) ? h('div', { class: f.account_error ? 'notice bad' : 'notice' }, h('div', { class: 'grow' }, f.account_error ? 'Cannot reach your other PCs: ' + f.account_error + '.' : f.account_note)) : null,
     (f.listening || !f.main_host) ? null : h('div', { class: 'notice bad' }, h('div', { class: 'grow' }, 'Not listening for machines' + (f.error ? ': ' + f.error : '') + '.'), h('button', { class: 'btn', onclick: () => selectTab('settings') }, 'Open settings')),
-    mine,
-    f.link === 'on' || !st.auth.signed_in ? null : linkCard(),
-    members.length ? members.map(machineCard) : f.link !== 'on' && !f.main_host ? null : h('div', { class: 'card empty' },
+    list,
+    control,
+    f.link === 'on' || !st.auth.signed_in || f.can_manage ? null : linkCard(),
+    members.length || (f.link !== 'on' && !f.main_host) ? null : h('div', { class: 'card empty' },
       h('h2', {}, 'No other machines yet'),
-      f.main_host ? h('p', {}, 'Add a machine to see and manage its runners from here.') : h('p', {}, 'Sign in to the same GitHub account on another PC and it shows up here by itself.'),
+      f.main_host ? h('p', {}, 'Add a machine to see and manage its runners from here.') : h('p', {}, 'Install gh-runners on another PC, sign in to the same GitHub account and link it there too. It shows up here by itself.'),
       f.main_host ? h('button', { class: 'btn primary', onclick: addMachine }, 'Add a machine') : null));
+}
+
+// machineRow is one computer in the list: how it is connected and what its
+// runners do. It opens the page of that computer.
+function machineRow(x) {
+  const link = x.here ? h('span', { class: 'pill ok' }, 'This computer')
+    : !x.online ? h('span', { class: 'pill ' + (x.peer ? 'bad' : '') }, x.peer ? 'Can\'t reach it' : 'Offline')
+      : h('span', { class: 'pill ' + (x.via || x.relay ? 'info' : 'ok') }, x.via ? 'Through ' + x.via : x.relay ? 'Relay' : 'Linked');
+  const seen = x.online ? 'Now' : x.seen ? 'Seen ' + ago(x.seen) : 'Never connected';
+  const busy = x.runners.filter((r) => x.gh[r.id] === 'busy' || (r.busy && r.state === 'running')).length;
+  const on = x.runners.filter((r) => r.state === 'running').length - busy;
+  const off = x.runners.length - busy - Math.max(on, 0);
+  const work = [busy ? busy + ' busy' : '', on > 0 ? on + ' ready' : '', off > 0 ? off + ' off' : ''].filter(Boolean).join(' · ');
+  const note = [x.paused ? 'Paused' : '', x.inUse ? 'In use: takes no new jobs' : '', x.ci ? x.ci + ' Local CI job' + (x.ci === 1 ? '' : 's') : '', x.online ? '' : 'Last known'].filter(Boolean).join(' · ');
+  return h('button', { class: 'machine-row', 'data-machine': x.id || 'this', onclick: x.open },
+    h('span', { class: 'tile' }, icon('machines')),
+    h('span', { class: 'who' }, h('b', {}, x.name), h('span', { class: 'muted small' }, x.os + (x.main ? ' · Main host' : ''))),
+    h('span', { class: 'how' }, link, h('span', { class: 'muted small' }, seen)),
+    h('span', { class: 'work' }, h('b', {}, work || (x.via ? 'Not listed' : 'No runners')), note ? h('span', { class: 'muted small' }, note) : null),
+    icon('next'));
 }
 
 // linkCard asks whether to link this computer with the account's other ones.
@@ -321,7 +346,7 @@ function machineCard(m) {
         (S.fleet.can_manage || m.id === 'host') ? null : h('button', { class: 'btn small danger', onclick: () => removeMachine(m) }, m.peer ? 'Remove from my machines' : 'Remove machine'))),
     m.online && m.via ? h('p', { class: 'muted small via-note' }, 'Reached through ' + (m.via_name || m.via) + '. This PC cannot connect to it directly, so ' + (m.via_name || m.via) + ' passes the calls on.') : null,
     S.fleet.main_host && otherAccountMember(m) ? h('div', { class: 'manage-switch' },
-      sw(!!m.manage, (on) => setManage(m, on), 'Can manage the fleet'),
+      sw(!!m.manage, (on) => setManage(m, on), 'Can control my other computers'),
       h('p', { class: 'muted small' }, 'Lets that computer start, stop and watch runners here and on the other machines.')) : null,
     info.paused ? h('p', { class: 'muted small' }, 'Paused: no runner, on-demand runner, sync or update runs on this machine until you resume it.') : null,
     off && m.peer ? h('div', { class: 'peer-why' },
@@ -361,7 +386,7 @@ async function updateMachine(m) {
 async function setManage(m, on) {
   await guard(async () => {
     await api('POST', mbase(m) + '/manage', { on });
-    toast(machineName(m) + (on ? ' can now manage the fleet' : ' can no longer manage the fleet'));
+    toast(machineName(m) + (on ? ' can now control your other computers' : ' can no longer control your other computers'));
     await loadFleet();
   });
 }
