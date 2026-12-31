@@ -190,6 +190,11 @@ function renderSettings() {
         setTimeout(refreshState, 20000);
       }) }, newer ? 'Update to ' + u.latest + ' now' : 'Check now')));
 
+  const docker = h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, 'Docker cleanup'),
+      h('p', { class: 'muted' }, 'Once a day, deletes stopped containers, unused networks, untagged images and build cache older than a day. This covers all of Docker on this computer, not only what your jobs made. Volumes are kept.')),
+    sw(!!cfg.docker_prune, (v) => guard(async () => { cfg.docker_prune = v; await api('PUT', '/api/config', cfg); toast('Docker cleanup ' + (v ? 'on' : 'off')); await refreshState(); }), 'Docker cleanup')));
+
   const about = h('div', { class: 'card' }, h('h2', {}, 'About'),
     h('dl', { class: 'kv' },
       h('dt', {}, 'Version'), h('dd', {}, st.version),
@@ -198,7 +203,7 @@ function renderSettings() {
       h('dt', {}, 'Running since'), h('dd', {}, ago(st.started) + ' (pid ' + st.pid + ')')),
     h('p', {}, h('a', { href: 'https://github.com/MehdiMamas/gh-runners', target: '_blank', rel: 'noopener' }, 'github.com/MehdiMamas/gh-runners')));
 
-  mount(el, h('div', { class: 'two' }, h('div', {}, account, folder, defaults), h('div', {}, svc, hostCard(), updates, about)));
+  mount(el, h('div', { class: 'two' }, h('div', {}, account, folder, defaults), h('div', {}, svc, hostCard(), updates, docker, about)));
 }
 
 // hostCard is the Settings card for the main host: turn this computer into

@@ -25,21 +25,45 @@ var dockerCache struct {
 	ok bool
 }
 
+// dockerCheck is held while `docker info` runs.
+var dockerCheck sync.Mutex
+
+// dockerLast is the last answer, and whether it is recent enough to use.
+func dockerLast() (ok, fresh bool) {
+	dockerCache.Lock()
+	defer dockerCache.Unlock()
+	return dockerCache.ok, !dockerCache.at.IsZero() && time.Since(dockerCache.at) < time.Minute
+}
+
+// dockerSeen is the last answer, without waiting for a new one: a Docker that
+// is installed but not running keeps `docker info` busy for many seconds,
+// which left the dashboard blank. An old answer starts a check.
+func dockerSeen() bool {
+	ok, fresh := dockerLast()
+	if !fresh && dockerCheck.TryLock() {
+		dockerCheck.Unlock()
+		go DockerAvailable()
+	}
+	return ok
+}
+
 // dockerInfoWorks runs `docker info` with a short timeout. The answer is
 // kept for a minute because the on-demand loop asks for labels often.
 func dockerInfoWorks() bool {
-	dockerCache.Lock()
-	defer dockerCache.Unlock()
-	if !dockerCache.at.IsZero() && time.Since(dockerCache.at) < time.Minute {
-		return dockerCache.ok
+	dockerCheck.Lock()
+	defer dockerCheck.Unlock()
+	if ok, fresh := dockerLast(); fresh {
+		return ok
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", "info")
 	hideWindow(cmd)
-	dockerCache.ok = cmd.Run() == nil
-	dockerCache.at = time.Now()
-	return dockerCache.ok
+	ok := cmd.Run() == nil
+	dockerCache.Lock()
+	defer dockerCache.Unlock()
+	dockerCache.ok, dockerCache.at = ok, time.Now()
+	return ok
 }
 
 // WithDockerLabel returns labels without any docker label, plus docker when

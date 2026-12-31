@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ const diskEvery = time.Hour
 
 // diskLoop cleans once at start and then every hour.
 func (d *Daemon) diskLoop(ctx context.Context) {
+	d.keepDockerPrune()
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
 	for {
@@ -72,7 +74,7 @@ func (d *Daemon) stopLongJobs(root string, limit time.Duration, kill func(pid in
 }
 
 // pruneEvery is how often old Docker images, containers, networks and build
-// cache are pruned. Volumes are never touched.
+// cache are pruned where that is switched on. Volumes are never touched.
 const pruneEvery = 24 * time.Hour
 
 // dockerPrune runs the prune and returns its output. Tests replace it.
@@ -87,9 +89,46 @@ var dockerPrune = func() (string, error) {
 	return string(out), err
 }
 
-// pruneDocker prunes at the first pass and then once a day, when Docker
-// works. lastPrune is only touched by diskLoop.
+// pruneLogged starts each log line about a prune.
+const pruneLogged = "disk: docker prune "
+
+// keepDockerPrune leaves the prune on where it already ran: up to v0.7.61 it
+// had no setting and ran wherever Docker did.
+func (d *Daemon) keepDockerPrune() {
+	cfg, err := store.LoadConfig()
+	if err != nil || cfg.DockerPrune != nil {
+		return
+	}
+	f, err := os.Open(store.DaemonLog())
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	r := bufio.NewReader(f)
+	for {
+		line, err := r.ReadString('\n')
+		if strings.Contains(line, pruneLogged) {
+			break
+		}
+		if err != nil {
+			return
+		}
+	}
+	on := true
+	cfg.DockerPrune = &on
+	if err := store.SaveConfig(cfg); err != nil {
+		d.Log.Printf("disk: could not keep the daily Docker cleanup on: %v", err)
+		return
+	}
+	d.Log.Print("disk: the daily Docker cleanup is now a setting; it stays on here because it ran before")
+}
+
+// pruneDocker prunes at the first pass and then once a day, when it is
+// switched on and Docker works. lastPrune is only touched by diskLoop.
 func (d *Daemon) pruneDocker() {
+	if cfg, err := store.LoadConfig(); err != nil || !cfg.DockerPruneOn() {
+		return
+	}
 	if !d.lastPrune.IsZero() && time.Since(d.lastPrune) < pruneEvery {
 		return
 	}
@@ -99,7 +138,7 @@ func (d *Daemon) pruneDocker() {
 	d.lastPrune = time.Now()
 	out, err := dockerPrune()
 	if err != nil {
-		d.Log.Printf("disk: docker prune failed: %v", err)
+		d.Log.Printf(pruneLogged+"failed: %v", err)
 		return
 	}
 	freed := "unknown"
@@ -108,7 +147,7 @@ func (d *Daemon) pruneDocker() {
 			freed = strings.TrimSpace(v)
 		}
 	}
-	d.Log.Printf("disk: docker prune freed %s", freed)
+	d.Log.Printf(pruneLogged+"freed %s", freed)
 }
 
 func (d *Daemon) cleanDisk() {

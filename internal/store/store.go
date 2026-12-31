@@ -311,6 +311,9 @@ type Config struct {
 	// MaxJobMinutes stops a runner job that runs longer than this. 0 means
 	// 180 minutes, negative means no limit (see JobLimit).
 	MaxJobMinutes int `json:"max_job_minutes,omitempty"`
+	// DockerPrune deletes old Docker data once a day. It covers all of this
+	// computer, not only what jobs left behind, so unset means no.
+	DockerPrune *bool `json:"docker_prune,omitempty"`
 }
 
 // DefaultJobMinutes is the job time limit when MaxJobMinutes is unset.
@@ -354,6 +357,9 @@ type CIRepo struct {
 // AllowControlOn reports whether this machine's other PCs on the same
 // GitHub account may control it.
 func (c Config) AllowControlOn() bool { return c.AllowControl == nil || *c.AllowControl }
+
+// DockerPruneOn reports whether the daemon deletes old Docker data here.
+func (c Config) DockerPruneOn() bool { return c.DockerPrune != nil && *c.DockerPrune }
 
 // AutoUpdateOn reports whether the daemon installs new releases itself.
 func (c Config) AutoUpdateOn() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
