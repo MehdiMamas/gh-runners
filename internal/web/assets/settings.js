@@ -325,7 +325,7 @@ async function renderHealth() {
     const checks = await api('GET', '/api/doctor');
     const bad = checks.filter((c) => c.level === 'fix').length;
     mount(el, h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, bad ? bad + ' thing' + (bad > 1 ? 's' : '') + ' to fix' : 'All good'), h('p', { class: 'muted' }, 'What gh-runners checked on this computer.')),
+      h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, bad ? bad + ' thing' + (bad > 1 ? 's' : '') + ' to fix' : 'All good'), null),
         h('button', { class: 'btn', onclick: renderHealth }, 'Check again')),
       checks.map((c) => h('div', { class: 'check' }, h('span', { class: 'mark ' + c.level }, { ok: '✓', fix: '!', note: 'i' }[c.level]), h('div', {}, c.text)))));
   } catch (e) { mount(el, h('div', { class: 'card err' }, e.message)); }

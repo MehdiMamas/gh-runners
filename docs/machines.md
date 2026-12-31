@@ -131,7 +131,7 @@ on-demand runners, auto-sync and the update check. The background service and
 the link to the main host stay up, so a main host still shows the machine and
 can resume it.
 
-- **This machine:** **Pause this machine** at the top of the dashboard, or
+- **This machine:** **Pause** at the top of the dashboard (on a phone under **More**), or
   `gh-runners pause` / `gh-runners resume`. It works when you are not joined
   to a main host and when the host is unreachable.
 - **From the main host:** **Pause machine** / **Resume machine** on a machine
