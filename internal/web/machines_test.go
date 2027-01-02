@@ -34,11 +34,19 @@ import (
 // fleetTest is a main host and one member in this process. The member's
 // dashboard uses this test's home and is not signed in to GitHub; the
 // host's token is good-token.
+type blockedAddFixture struct {
+	tokenAsked, releaseToken chan struct{}
+	listAsked, releaseList   chan struct{}
+	blockList                atomic.Bool
+	tokenOnce, listOnce      sync.Once
+}
+
 type fleetTest struct {
-	host   http.Handler // the main host's dashboard
-	member *Server
-	id     string // the member's id on the host
-	busy   atomic.Bool
+	blocked *blockedAddFixture
+	host    http.Handler // the main host's dashboard
+	member  *Server
+	id      string // the member's id on the host
+	busy    atomic.Bool
 
 	mu   sync.Mutex
 	seen []string // GitHub calls: "METHOD /path Authorization"
@@ -50,13 +58,16 @@ func (f *fleetTest) github() []string {
 	return slices.Clone(f.seen)
 }
 
-func newFleetTest(t *testing.T) *fleetTest {
+func newFleetTest(t *testing.T, blocked ...*blockedAddFixture) *fleetTest {
 	t.Helper()
 	setup(t)
 	f := &fleetTest{}
+	if len(blocked) > 0 {
+		f.blocked = blocked[0]
+	}
 
 	// GitHub: the calls below here, the rest from fakeGitHub.
-	pkg, sum := runnerPackage(t)
+	pkg, sum := runnerPackage(t, f.blocked != nil)
 	osName, arch, err := runner.Platform()
 	if err != nil {
 		t.Skip(err)
@@ -78,8 +89,24 @@ func newFleetTest(t *testing.T) *fleetTest {
 		case "GET /pkg/runner.tar.gz":
 			_, _ = w.Write(pkg)
 		case "POST /repos/octo/private/actions/runners/registration-token", "POST /repos/octo/private/actions/runners/remove-token":
+			if b := f.blocked; b != nil && strings.HasSuffix(r.URL.Path, "/registration-token") {
+				b.tokenOnce.Do(func() { close(b.tokenAsked) })
+				select {
+				case <-b.releaseToken:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			_, _ = io.WriteString(w, `{"token":"RUNNER-TOKEN","expires_at":"2030-01-01T00:00:00Z"}`)
 		case "GET /repos/octo/private/actions/runners":
+			if b := f.blocked; b != nil && b.blockList.Load() {
+				b.listOnce.Do(func() { close(b.listAsked) })
+				select {
+				case <-b.releaseList:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			fmt.Fprintf(w, `{"total_count":1,"runners":[{"id":7,"name":"laptop","status":"online","busy":%v,"labels":[]}]}`, f.busy.Load())
 		case "DELETE /repos/octo/private/actions/runners/7":
 			w.WriteHeader(http.StatusNoContent)
@@ -154,7 +181,7 @@ func newFleetTest(t *testing.T) *fleetTest {
 
 // runnerPackage is a runner archive whose config script prints its arguments
 // and fails.
-func runnerPackage(t *testing.T) ([]byte, string) {
+func runnerPackage(t *testing.T, succeeds bool) ([]byte, string) {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
@@ -162,6 +189,10 @@ func runnerPackage(t *testing.T) ([]byte, string) {
 		"config.sh":  "#!/bin/sh\necho \"config args: $*\"\nexit 1\n",
 		"config.cmd": "@echo config args: %*\r\n@exit /b 1\r\n",
 	} {
+		if succeeds {
+			body = strings.ReplaceAll(body, "exit 1", "exit 0")
+			body = strings.ReplaceAll(body, "exit /b 1", "exit /b 0")
+		}
 		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body))})
 		_, _ = io.WriteString(tw, body)
 	}
