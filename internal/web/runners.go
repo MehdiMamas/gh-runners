@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MehdiMamas/gh-runners/internal/control"
@@ -150,16 +151,13 @@ var serviceStatus = func() *service.Status {
 // repos takes several API pages.
 type repoCache struct {
 	mu    sync.Mutex
+	dirty atomic.Bool // invalidation must not wait for a GitHub request
 	at    time.Time
 	me    string
 	repos []github.Repo
 }
 
-func (c *repoCache) reset() {
-	c.mu.Lock()
-	c.at = time.Time{}
-	c.mu.Unlock()
-}
+func (c *repoCache) reset() { c.dirty.Store(true) }
 
 type repoView struct {
 	FullName    string   `json:"full_name"`
@@ -186,9 +184,11 @@ func (s *Server) getRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.repos.mu.Lock()
-	if r.URL.Query().Get("refresh") == "1" || s.repos.at.IsZero() || time.Since(s.repos.at) > time.Minute || s.repos.me != me {
+	dirty := s.repos.dirty.Swap(false)
+	if dirty || r.URL.Query().Get("refresh") == "1" || s.repos.at.IsZero() || time.Since(s.repos.at) > time.Minute || s.repos.me != me {
 		repos, err := c.ListMyRepos(r.Context())
 		if err != nil {
+			s.repos.dirty.Store(true)
 			s.repos.mu.Unlock()
 			fail(w, http.StatusBadGateway, err)
 			return
@@ -228,16 +228,13 @@ func (s *Server) getRepos(w http.ResponseWriter, r *http.Request) {
 
 // remoteCache is what GitHub says about our runners (online, busy, ...).
 type remoteCache struct {
-	mu   sync.Mutex
-	at   time.Time
-	byID map[string]string
+	mu    sync.Mutex
+	dirty atomic.Bool // invalidation must not wait for a GitHub request
+	at    time.Time
+	byID  map[string]string
 }
 
-func (c *remoteCache) reset() {
-	c.mu.Lock()
-	c.at = time.Time{}
-	c.mu.Unlock()
-}
+func (c *remoteCache) reset() { c.dirty.Store(true) }
 
 func (s *Server) getRemote(w http.ResponseWriter, r *http.Request) {
 	// fresh=1 asks GitHub now: the main host checks for running jobs.
@@ -254,11 +251,13 @@ func (s *Server) getRemote(w http.ResponseWriter, r *http.Request) {
 func (s *Server) remoteStates(ctx context.Context, fresh bool) (map[string]string, error) {
 	s.remote.mu.Lock()
 	defer s.remote.mu.Unlock()
-	if !s.remote.at.IsZero() && time.Since(s.remote.at) < time.Minute && !fresh {
+	dirty := s.remote.dirty.Swap(false)
+	if !dirty && !s.remote.at.IsZero() && time.Since(s.remote.at) < time.Minute && !fresh {
 		return s.remote.byID, nil
 	}
 	c, _, err := s.client(ctx)
 	if err != nil {
+		s.remote.dirty.Store(true)
 		return nil, err
 	}
 	local, _ := store.List()
